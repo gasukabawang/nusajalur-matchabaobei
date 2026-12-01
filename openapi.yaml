@@ -1,25 +1,31 @@
 openapi: 3.1.0
 info:
   title: NusaJalur API (matchabaobei)
-  description: 'Backend Microservice NusaJalur untuk Tugas 2 II3160 Teknologi Sistem
-    Terintegrasi.
-
-
-    - **Kelas**: K01
-
-    - **Subdomain / Slug**: `matchabaobei`
-
-    - **Base URL Publik**: `https://matchabaobei.stei.fun/api/v1`
-
-    - **Fitur Utama**: Wisata Jalan Kaki Budaya Terukur (Fitness & Heritage), Tiket
-    Digital Trail Pass, Verifikasi GPS Check-in, Pembagian Komisi UMKM & Kurator,
-    dan Integrasi B2B (X-API-Key).'
+  description: "Backend Microservice **NusaJalur** untuk Tugas 2 **II3160 Teknologi\
+    \ Sistem Terintegrasi (TST)** — Kelas K01 (Subdomain: `matchabaobei`).\n\n###\
+    \ Informasi Akses & Kredensial Publik\n- **Base URL Publik:** `https://matchabaobei.stei.fun/api/v1`\n\
+    - **Kredensial Integrasi B2B (Kelompok Lain):** Header `X-API-Key: nj_live_matchabaobei_tst2026_secret_key`\n\
+    - **Akun Demo Aplikasi Mobile:** Email `demo@nusajalur.id` / Password `demo1234`\n\
+    \n> **Cara Menguji di Swagger UI:** Klik tombol **Authorize** di kanan atas, lalu\
+    \ masukkan `nj_live_matchabaobei_tst2026_secret_key` pada bagian **X-API-Key**\
+    \ (untuk endpoint B2B `/public/*`) atau JWT Token hasil login pada bagian **HTTPBearer**\
+    \ (untuk endpoint mobile `/trails`, `/passes`, `/users/me/trips`).\n\n---\n\n\
+    ### Panduan Cepat & Contoh `curl`\n\n#### 1. Health Check\n```bash\ncurl -X GET\
+    \ \"https://matchabaobei.stei.fun/api/v1/health\"\n```\n\n#### 2. Login Akun Demo\
+    \ (Mendapatkan JWT Bearer Token)\n```bash\ncurl -X POST \"https://matchabaobei.stei.fun/api/v1/auth/login\"\
+    \ \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"email\": \"demo@nusajalur.id\"\
+    , \"password\": \"demo1234\"}'\n```\n\n#### 3. Integrasi B2B: Destinasi & UMKM\
+    \ Terdekat (`X-API-Key`)\n```bash\ncurl -X GET \"https://matchabaobei.stei.fun/api/v1/public/destinations-nearby?lat=-6.1352&lon=106.8133&radius_m=1500\"\
+    \ \\\n  -H \"X-API-Key: nj_live_matchabaobei_tst2026_secret_key\"\n```\n\n####\
+    \ 4. Integrasi B2B: Daftar Rute Jalan Kaki Terukur (`X-API-Key`)\n```bash\ncurl\
+    \ -X GET \"https://matchabaobei.stei.fun/api/v1/public/measured-trails?min_kcal=150&max_kcal=350\"\
+    \ \\\n  -H \"X-API-Key: nj_live_matchabaobei_tst2026_secret_key\"\n```"
   version: 1.0.0
 servers:
 - url: https://matchabaobei.stei.fun
-  description: Production Gateway (Cloudflare Tunnel)
+  description: Production Gateway (STB Cloudflare Tunnel)
 - url: http://localhost:8000
-  description: Local Development Core Service
+  description: Local Development
 paths:
   /api/v1/health:
     get:
@@ -342,6 +348,8 @@ paths:
 
         Memerlukan autentikasi header X-API-Key.'
       operationId: get_destinations_nearby_api_v1_public_destinations_nearby_get
+      security:
+      - X-API-Key: []
       parameters:
       - name: lat
         in: query
@@ -368,14 +376,6 @@ paths:
           default: 1000.0
           title: Radius M
         description: 'Radius pencarian dalam meter (default: 1000.0)'
-      - name: X-API-Key
-        in: header
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Api-Key
       responses:
         '200':
           description: Successful Response
@@ -402,6 +402,8 @@ paths:
 
         Memerlukan autentikasi header X-API-Key.'
       operationId: get_measured_trails_api_v1_public_measured_trails_get
+      security:
+      - X-API-Key: []
       parameters:
       - name: min_kcal
         in: query
@@ -423,14 +425,6 @@ paths:
           description: 'Kalori maksimum yang dibakar (contoh: 500)'
           title: Max Kcal
         description: 'Kalori maksimum yang dibakar (contoh: 500)'
-      - name: X-API-Key
-        in: header
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Api-Key
       responses:
         '200':
           description: Successful Response
@@ -1290,4 +1284,10 @@ components:
   securitySchemes:
     HTTPBearer:
       type: http
+      description: JWT Bearer Token yang diperoleh dari endpoint POST /api/v1/auth/login
       scheme: bearer
+    X-API-Key:
+      type: apiKey
+      description: 'B2B API Key untuk integrasi antar kelompok (contoh: nj_live_matchabaobei_tst2026_secret_key)'
+      in: header
+      name: X-API-Key

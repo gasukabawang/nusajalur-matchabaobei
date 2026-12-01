@@ -19,23 +19,56 @@ async def lifespan(app: FastAPI):
     yield
 
 
+API_DESCRIPTION = """
+Backend Microservice **NusaJalur** untuk Tugas 2 **II3160 Teknologi Sistem Terintegrasi (TST)** — Kelas K01 (Subdomain: `matchabaobei`).
+
+### Informasi Akses & Kredensial Publik
+- **Base URL Publik:** `https://matchabaobei.stei.fun/api/v1`
+- **Kredensial Integrasi B2B (Kelompok Lain):** Header `X-API-Key: nj_live_matchabaobei_tst2026_secret_key`
+- **Akun Demo Aplikasi Mobile:** Email `demo@nusajalur.id` / Password `demo1234`
+
+> **Cara Menguji di Swagger UI:** Klik tombol **Authorize** di kanan atas, lalu masukkan `nj_live_matchabaobei_tst2026_secret_key` pada bagian **X-API-Key** (untuk endpoint B2B `/public/*`) atau JWT Token hasil login pada bagian **HTTPBearer** (untuk endpoint mobile `/trails`, `/passes`, `/users/me/trips`).
+
+---
+
+### Panduan Cepat & Contoh `curl`
+
+#### 1. Health Check
+```bash
+curl -X GET "https://matchabaobei.stei.fun/api/v1/health"
+```
+
+#### 2. Login Akun Demo (Mendapatkan JWT Bearer Token)
+```bash
+curl -X POST "https://matchabaobei.stei.fun/api/v1/auth/login" \\
+  -H "Content-Type: application/json" \\
+  -d '{"email": "demo@nusajalur.id", "password": "demo1234"}'
+```
+
+#### 3. Integrasi B2B: Destinasi & UMKM Terdekat (`X-API-Key`)
+```bash
+curl -X GET "https://matchabaobei.stei.fun/api/v1/public/destinations-nearby?lat=-6.1352&lon=106.8133&radius_m=1500" \\
+  -H "X-API-Key: nj_live_matchabaobei_tst2026_secret_key"
+```
+
+#### 4. Integrasi B2B: Daftar Rute Jalan Kaki Terukur (`X-API-Key`)
+```bash
+curl -X GET "https://matchabaobei.stei.fun/api/v1/public/measured-trails?min_kcal=150&max_kcal=350" \\
+  -H "X-API-Key: nj_live_matchabaobei_tst2026_secret_key"
+```
+"""
+
+
 app = FastAPI(
     title="NusaJalur API (matchabaobei)",
-    description=(
-        "Backend Microservice NusaJalur untuk Tugas 2 II3160 Teknologi Sistem Terintegrasi.\n\n"
-        "- **Kelas**: K01\n"
-        "- **Subdomain / Slug**: `matchabaobei`\n"
-        "- **Base URL Publik**: `https://matchabaobei.stei.fun/api/v1`\n"
-        "- **Fitur Utama**: Wisata Jalan Kaki Budaya Terukur (Fitness & Heritage), Tiket Digital Trail Pass, "
-        "Verifikasi GPS Check-in, Pembagian Komisi UMKM & Kurator, dan Integrasi B2B (X-API-Key)."
-    ),
+    description=API_DESCRIPTION.strip(),
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
-    openapi_url="/openapi.json",
+    docs_url="/api/docs",
+    redoc_url="/api/redoc",
+    openapi_url="/api/openapi.json",
     servers=[
-        {"url": "https://matchabaobei.stei.fun", "description": "Production Gateway (Cloudflare Tunnel)"},
-        {"url": "http://localhost:8000", "description": "Local Development Core Service"},
+        {"url": "https://matchabaobei.stei.fun", "description": "Production Gateway (STB Cloudflare Tunnel)"},
+        {"url": "http://localhost:8000", "description": "Local Development"},
     ],
     lifespan=lifespan,
 )
@@ -136,6 +169,7 @@ def root():
     return {
         "service": "NusaJalur Backend Microservice",
         "subdomain": settings.PROJECT_SLUG,
-        "docs": "/docs",
+        "docs": "/api/docs",
+        "openapi": "/api/openapi.json",
         "api_v1": f"{settings.API_V1_PREFIX}/health",
     }
