@@ -171,7 +171,8 @@ python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --re
 ```
 
 * API Base URL Lokal: `http://localhost:8000/api/v1`
-* Dokumentasi Interaktif Swagger UI (Lokal): `http://localhost:8000/docs`
+* Dokumentasi Interaktif Swagger UI (Lokal): `http://localhost:8000/api/docs`
+* Dokumentasi Interaktif Swagger UI (Publik): `https://matchabaobei.stei.fun/api/docs`
 
 ### 2. Mobile App (Expo Go)
 
@@ -560,7 +561,9 @@ Aplikasi mobile NusaJalur dibangun menggunakan framework **Expo (React Native)**
 | **Email Akun Demo** | `demo@nusajalur.id` |
 | **Password Akun Demo** | `demo1234` |
 | **B2B Test API Key** | `nj_live_matchabaobei_tst2026_secret_key` |
-| **Swagger UI Interaktif** | `http://localhost:8000/docs` *(Hanya dapat diakses pada jaringan lokal server/pengembangan, rute Cloudflare publik membatasi akses pada prefix `/api/*`)* |
+| **Swagger UI Interaktif (Publik)** | `https://matchabaobei.stei.fun/api/docs` *(Dapat diakses publik & dilengkapi tombol Authorize untuk `X-API-Key` dan `HTTPBearer`)* |
+| **OpenAPI JSON (Publik)** | `https://matchabaobei.stei.fun/api/openapi.json` |
+| **Swagger UI Interaktif (Lokal)** | `http://localhost:8000/api/docs` |
 
 ---
 

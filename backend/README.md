@@ -23,9 +23,11 @@ python scripts/seed.py
 python -m uvicorn app.main:app --app-dir . --host 0.0.0.0 --port 8000 --reload
 ```
 
-* **Swagger UI (Lokal):** `http://localhost:8000/docs`  
-* **OpenAPI Schema (Lokal):** `http://localhost:8000/openapi.json`
-* **Catatan Rute Cloudflare:** Subdomain publik `https://matchabaobei.stei.fun` hanya mengekspos endpoint API (`/api/*`), Swagger UI diakses secara privat di jaringan lokal `http://localhost:8000/docs`.
+* **Swagger UI (Publik):** `https://matchabaobei.stei.fun/api/docs`  
+* **OpenAPI Schema (Publik):** `https://matchabaobei.stei.fun/api/openapi.json`  
+* **Swagger UI (Lokal):** `http://localhost:8000/api/docs`  
+* **OpenAPI Schema (Lokal):** `http://localhost:8000/api/openapi.json`  
+* **Catatan Rute Cloudflare:** Karena prefix publik yang dibuka adalah `/api/*`, halaman Swagger UI (`/api/docs`), ReDoc (`/api/redoc`), dan skema OpenAPI (`/api/openapi.json`) kini dapat diakses langsung oleh kelompok lain secara publik melalui `https://matchabaobei.stei.fun/api/docs`.
 
 ---
 
