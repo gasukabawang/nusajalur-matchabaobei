@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.portal import router as portal_router
 from app.api.v1.api import api_router
 from app.core.config import settings
 from app.core.exceptions import AppException
@@ -159,6 +160,9 @@ async def generic_exception_handler(request: Request, exc: Exception):
     )
 
 
+# Mount API Portal routes (/api/portal, /api, /api/)
+app.include_router(portal_router)
+
 # Mount API V1 routes under /api/v1
 app.include_router(api_router, prefix=settings.API_V1_PREFIX)
 
@@ -169,6 +173,7 @@ def root():
     return {
         "service": "NusaJalur Backend Microservice",
         "subdomain": settings.PROJECT_SLUG,
+        "portal": "/api/portal",
         "docs": "/api/docs",
         "openapi": "/api/openapi.json",
         "api_v1": f"{settings.API_V1_PREFIX}/health",

@@ -23,11 +23,13 @@ python scripts/seed.py
 python -m uvicorn app.main:app --app-dir . --host 0.0.0.0 --port 8000 --reload
 ```
 
+* **Portal API & Tester (Publik):** `https://matchabaobei.stei.fun/api/portal` *(atau `/api`)*  
 * **Swagger UI (Publik):** `https://matchabaobei.stei.fun/api/docs`  
 * **OpenAPI Schema (Publik):** `https://matchabaobei.stei.fun/api/openapi.json`  
+* **Portal API & Tester (Lokal):** `http://localhost:8000/api/portal`  
 * **Swagger UI (Lokal):** `http://localhost:8000/api/docs`  
 * **OpenAPI Schema (Lokal):** `http://localhost:8000/api/openapi.json`  
-* **Catatan Rute Cloudflare:** Karena prefix publik yang dibuka adalah `/api/*`, halaman Swagger UI (`/api/docs`), ReDoc (`/api/redoc`), dan skema OpenAPI (`/api/openapi.json`) kini dapat diakses langsung oleh kelompok lain secara publik melalui `https://matchabaobei.stei.fun/api/docs`.
+* **Catatan Rute Cloudflare:** Karena prefix publik yang dibuka adalah `/api/*`, portal integrasi (`/api/portal`, `/api/`), Swagger UI (`/api/docs`), ReDoc (`/api/redoc`), dan skema OpenAPI (`/api/openapi.json`) dapat diakses langsung oleh kelompok lain secara publik.
 
 ---
 
