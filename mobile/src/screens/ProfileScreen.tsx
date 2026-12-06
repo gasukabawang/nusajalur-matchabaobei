@@ -178,9 +178,9 @@ export const ProfileScreen: React.FC = () => {
                   { label: '☁️ Dev', url: DEFAULT_API_URL },
                   { label: '🏠 LAN', url: LOCAL_API_URL },
                   { label: '🚀 Prod', url: OFFICIAL_PROD_URL },
-                ].map((s) => (
+                ].map((s, index) => (
                   <TouchableOpacity
-                    key={s.url}
+                    key={`${s.label}-${index}`}
                     style={[styles.presetChip, currentApiUrl === s.url && styles.presetChipActive]}
                     onPress={() => handleApplyUrl(s.url)}
                   >

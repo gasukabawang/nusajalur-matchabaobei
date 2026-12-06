@@ -15,7 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Colors } from '../theme/colors';
 import { apiService } from '../api/apiService';
-import { Trail, PricingCalculation } from '../types';
+import { Trail, PricingCalculation, CulturalContextResponse, HealthSupportResponse } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { TRAIL_TRANSLATIONS_EN } from '../theme/trailAssets';
 
@@ -29,6 +29,8 @@ export const TrailDetailScreen: React.FC<TrailDetailScreenProps> = ({ route, nav
   const { t, language } = useLanguage();
   const [trail, setTrail] = useState<Trail | null>(null);
   const [pricing, setPricing] = useState<PricingCalculation | null>(null);
+  const [culturalContext, setCulturalContext] = useState<CulturalContextResponse | null>(null);
+  const [healthSupport, setHealthSupport] = useState<HealthSupportResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [visitTime, setVisitTime] = useState('07:00'); // Default to off-peak morning
   const [showCheckoutModal, setShowCheckoutModal] = useState(false);
@@ -40,12 +42,16 @@ export const TrailDetailScreen: React.FC<TrailDetailScreenProps> = ({ route, nav
 
   const loadData = async () => {
     try {
-      const [tData, pData] = await Promise.all([
+      const [tData, pData, cData, hData] = await Promise.all([
         apiService.getTrailDetail(trailId),
         apiService.getTrailPricing(trailId, visitTime),
+        apiService.getTrailCulturalContext(trailId).catch(() => null),
+        apiService.getTrailHealthSupport(trailId).catch(() => null),
       ]);
       setTrail(tData);
       setPricing(pData);
+      setCulturalContext(cData);
+      setHealthSupport(hData);
     } catch (err: any) {
       Alert.alert(t.detail.loadError, err?.message || t.detail.loadErrorDesc);
     } finally {
@@ -254,9 +260,90 @@ export const TrailDetailScreen: React.FC<TrailDetailScreenProps> = ({ route, nav
                 <Text style={styles.receiptTotalLabel}>{t.detail.totalPrice}</Text>
                 <Text style={styles.receiptTotalVal}>{formatPrice(pricing.final_price_idr)}</Text>
               </View>
+              {pricing.rain_risk && pricing.rain_risk.level !== 'unknown' && (
+                <Text style={[styles.pricingSub, { marginTop: 8, color: pricing.rain_risk.probability >= 70 ? '#F59E0B' : Colors.textSecondary }]}>
+                  Cuaca ({pricing.rain_risk.source}): Peluang hujan {pricing.rain_risk.probability}% ({pricing.rain_risk.level})
+                  {pricing.reschedule_free ? ' • Gratis jadwal ulang' : ''}
+                </Text>
+              )}
+              {pricing.event_demand && pricing.event_demand.multiplier > 1 && (
+                <Text style={[styles.pricingSub, { marginTop: 4, color: Colors.primary }]}>
+                  Acara Ramai ({pricing.event_demand.source}): {pricing.event_demand.event_name} ({pricing.event_demand.multiplier}x)
+                </Text>
+              )}
+              {pricing.hazard_active && (
+                <Text style={[styles.pricingSub, { marginTop: 4, color: '#EF4444' }]}>
+                  Peringatan bahaya aktif di sekitar rute • Gratis jadwal ulang
+                </Text>
+              )}
             </View>
           )}
         </View>
+
+        {/* Cultural Context (Kel 3) */}
+        {culturalContext && culturalContext.source !== 'skipped' && (
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>Konteks Budaya & Acara (Kel 3)</Text>
+            <Text style={styles.pricingSub}>
+              Sumber: {culturalContext.source}{culturalContext.stale ? ' (cache kedaluwarsa)' : ''}
+            </Text>
+            {culturalContext.events.length === 0 && culturalContext.stories.length === 0 ? (
+              <Text style={[styles.pricingSub, { marginTop: 6 }]}>Tidak ada acara atau kisah terdekat saat ini.</Text>
+            ) : (
+              <>
+                {culturalContext.events.map((ev) => (
+                  <View key={ev.id} style={{ marginTop: 8 }}>
+                    <Text style={{ color: Colors.textPrimary, fontWeight: '600' }}>• {ev.name}</Text>
+                    <Text style={styles.pricingSub}>
+                      {ev.start_date || '-'} {ev.setting ? `• ${ev.setting}` : ''}
+                    </Text>
+                  </View>
+                ))}
+                {culturalContext.stories.map((st) => (
+                  <View key={st.id} style={{ marginTop: 8 }}>
+                    <Text style={{ color: Colors.textPrimary, fontWeight: '600' }}>Kisah: {st.title}</Text>
+                    {st.summary ? <Text style={styles.pricingSub}>{st.summary}</Text> : null}
+                  </View>
+                ))}
+              </>
+            )}
+          </View>
+        )}
+
+        {/* Health Support (Kel 2) */}
+        {healthSupport && (
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>Dukungan Kesehatan & Bahaya (Kel 2)</Text>
+            <Text style={styles.pricingSub}>
+              Sumber: {healthSupport.source}{healthSupport.stale ? ' (cache kedaluwarsa)' : ''}
+            </Text>
+            {healthSupport.hazard_alerts.length > 0 ? (
+              healthSupport.hazard_alerts.map((hz, idx) => (
+                <Text key={hz.id || idx} style={[styles.pricingSub, { marginTop: 6, color: '#EF4444' }]}>
+                  ⚠ {hz.title} ({hz.severity})
+                </Text>
+              ))
+            ) : healthSupport.hazard_label ? (
+              <Text style={[styles.pricingSub, { marginTop: 6 }]}>{healthSupport.hazard_label}</Text>
+            ) : null}
+            {healthSupport.pharmacies.length === 0 ? (
+              <Text style={[styles.pricingSub, { marginTop: 6 }]}>Data apotek terdekat belum tersedia.</Text>
+            ) : (
+              healthSupport.pharmacies.map((ph, idx) => (
+                <View key={`${ph.name}-${idx}`} style={{ marginTop: 8 }}>
+                  <Text style={{ color: Colors.textPrimary, fontWeight: '600' }}>
+                    • {ph.name} {ph.distance_m !== null && ph.distance_m !== undefined ? `(${Math.round(ph.distance_m)} m)` : ''}
+                  </Text>
+                  {ph.stock && (
+                    <Text style={styles.pricingSub}>
+                      Stok: {ph.stock.p3k ? 'P3K' : '-'}, {ph.stock.obat_umum ? 'Obat Umum' : '-'} • Kepercayaan: {Math.round(ph.stock.confidence * 100)}%
+                    </Text>
+                  )}
+                </View>
+              ))
+            )}
+          </View>
+        )}
 
         {/* Waypoints Interactive List */}
         <View style={styles.sectionCard}>

@@ -52,9 +52,24 @@ export const apiService = {
     return api.get<Trail>(`/trails/${trailId}`);
   },
 
-  getTrailPricing: async (trailId: string, visitTime?: string): Promise<PricingCalculation> => {
-    const qs = visitTime ? `?visit_time=${encodeURIComponent(visitTime)}` : '';
-    return api.get<PricingCalculation>(`/trails/${trailId}/pricing${qs}`);
+  getTrailPricing: async (
+    trailId: string,
+    visitTime?: string,
+    visitDate?: string
+  ): Promise<PricingCalculation> => {
+    const query = new URLSearchParams();
+    if (visitTime) query.append('visit_time', visitTime);
+    if (visitDate) query.append('visit_date', visitDate);
+    const qs = query.toString();
+    return api.get<PricingCalculation>(`/trails/${trailId}/pricing${qs ? `?${qs}` : ''}`);
+  },
+
+  getTrailCulturalContext: async (trailId: string): Promise<import('../types').CulturalContextResponse> => {
+    return api.get(`/trails/${trailId}/cultural-context`);
+  },
+
+  getTrailHealthSupport: async (trailId: string): Promise<import('../types').HealthSupportResponse> => {
+    return api.get(`/trails/${trailId}/health-support`);
   },
 
   // Passes & Checkins
