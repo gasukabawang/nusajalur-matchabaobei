@@ -31,6 +31,7 @@ class MeasuredTrailItem(BaseModel):
     theme: str
     description: str
     city: str
+    district_code: Optional[str] = None
     distance_km: float
     est_duration_min: int
     est_steps: int

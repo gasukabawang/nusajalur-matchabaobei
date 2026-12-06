@@ -297,9 +297,9 @@ export const AuthScreen: React.FC = () => {
             <Text style={styles.modalTitle}>🖥️ {t.auth.serverLabel}</Text>
             <Text style={styles.modalSub}>URL aktif: {serverUrl}</Text>
 
-            {servers.map((s) => (
+            {servers.map((s, index) => (
               <TouchableOpacity
-                key={s.url}
+                key={`${s.label}-${index}`}
                 style={[styles.langOption, serverUrl === s.url && styles.langOptionActive]}
                 onPress={() => handleApplyServer(s.url)}
               >

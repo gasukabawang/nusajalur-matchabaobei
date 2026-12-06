@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export const DEFAULT_API_URL = 'https://bridge-depot-myrtle-showcase.trycloudflare.com/api/v1';
+export const DEFAULT_API_URL = 'http://localhost:8000/api/v1';
 export const LOCAL_API_URL = 'http://172.22.33.148:8000/api/v1';
 export const OFFICIAL_PROD_URL = 'https://matchabaobei.stei.fun/api/v1';
 
@@ -11,13 +11,13 @@ export async function getActiveApiUrl(): Promise<string> {
   try {
     const saved = await AsyncStorage.getItem(API_URL_KEY);
     // If the saved URL is an expired temporary trycloudflare URL, automatically update to active one
-    if (saved && saved.includes('trycloudflare.com') && saved !== DEFAULT_API_URL) {
-      await AsyncStorage.setItem(API_URL_KEY, DEFAULT_API_URL);
-      return DEFAULT_API_URL;
+    if (saved && saved.includes('trycloudflare.com')) {
+      await AsyncStorage.setItem(API_URL_KEY, OFFICIAL_PROD_URL);
+      return OFFICIAL_PROD_URL;
     }
-    return saved || DEFAULT_API_URL;
+    return saved || OFFICIAL_PROD_URL;
   } catch {
-    return DEFAULT_API_URL;
+    return OFFICIAL_PROD_URL;
   }
 }
 

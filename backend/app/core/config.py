@@ -29,6 +29,15 @@ class Settings(BaseSettings):
     # Cloudflare Tunnel
     TUNNEL_TOKEN: Optional[str] = None
 
+    # Partner Integrations (Kel 1, Kel 2, Kel 3) - Server-side only
+    KEL1_BASE_URL: str = "https://bertigasamatitut.stei.fun"
+    KEL1_API_KEY: Optional[str] = None
+    KEL2_BASE_URL: str = "https://coffee.stei.fun"
+    KEL2_API_KEY: Optional[str] = None
+    KEL3_BASE_URL: str = "https://ciciclaypot.stei.fun"
+    KEL3_API_KEY: Optional[str] = None
+    PARTNER_TIMEOUT_SECONDS: float = 4.0
+
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env"),
         env_file_encoding="utf-8",
