@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Optional
 from pydantic import BaseModel, EmailStr, Field
 
 
@@ -27,3 +28,13 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
+
+
+class UserUpdateRequest(BaseModel):
+    full_name: Optional[str] = Field(None, min_length=2, max_length=255, example="Budi Santoso")
+    email: Optional[EmailStr] = Field(None, example="budi@nusajalur.id")
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(..., example="demo1234")
+    new_password: str = Field(..., min_length=6, example="passwordBaru123")

@@ -47,7 +47,7 @@ curl -X POST "https://matchabaobei.stei.fun/api/v1/auth/login" \\
 
 #### 3. Integrasi B2B: Destinasi & UMKM Terdekat (`X-API-Key`)
 ```bash
-curl -X GET "https://matchabaobei.stei.fun/api/v1/public/destinations-nearby?lat=-6.1352&lon=106.8133&radius_m=1500" \\
+curl -X GET "https://matchabaobei.stei.fun/api/v1/public/destinations-nearby?lat=-6.9175&lon=107.6091&radius_m=1500" \\
   -H "X-API-Key: nj_live_matchabaobei_tst2026_secret_key"
 ```
 
@@ -604,7 +604,7 @@ def render_unified_docs_html() -> str:
         </div>
         <h1>NusaJalur API &amp; B2B Integration Portal (matchabaobei)</h1>
         <p>
-          Portal terpadu kredensial B2B, pengujian endpoint langsung, dan dokumentasi interaktif Swagger UI untuk integrasi layanan wisata jalan kaki budaya NusaJalur (Bandung &amp; Jakarta). Base URL: <code style="color:#fff;font-family:'JetBrains Mono',monospace;">{api_base_v1}</code>
+          Portal terpadu kredensial B2B, pengujian endpoint langsung, dan dokumentasi interaktif Swagger UI untuk integrasi layanan wisata jalan kaki budaya NusaJalur di Bandung. Base URL: <code style="color:#fff;font-family:'JetBrains Mono',monospace;">{api_base_v1}</code>
         </p>
         <div class="hero-actions">
           <a href="#swagger-section" class="portal-btn portal-btn-light">📘 Jelajahi Swagger UI di Bawah</a>
@@ -723,12 +723,12 @@ def render_unified_docs_html() -> str:
       }},
       {{
         id: 'nearby',
-        path: '/api/v1/public/destinations-nearby?lat=-6.1352&lon=106.8133&radius_m=1500',
+        path: '/api/v1/public/destinations-nearby?lat=-6.9175&lon=107.6091&radius_m=1500',
         authLabel: 'X-API-Key',
         authClass: 'pill-amber',
         useApiKey: true,
-        desc: 'Mencari pos wisata & UMKM terdekat (contoh: kawasan Kota Tua Jakarta, radius 1.500m).',
-        curl: `curl -X GET "${{PROD_BASE}}/api/v1/public/destinations-nearby?lat=-6.1352&lon=106.8133&radius_m=1500" \\\\\n  -H "X-API-Key: ${{API_KEY}}"`
+        desc: 'Mencari pos wisata & UMKM terdekat (contoh: kawasan Braga Bandung, radius 1.500m).',
+        curl: `curl -X GET "${{PROD_BASE}}/api/v1/public/destinations-nearby?lat=-6.9175&lon=107.6091&radius_m=1500" \\\\\n  -H "X-API-Key: ${{API_KEY}}"`
       }},
       {{
         id: 'measured',
