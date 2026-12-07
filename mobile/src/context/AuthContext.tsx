@@ -12,6 +12,7 @@ interface AuthContextType {
   loginDemo: () => Promise<void>;
   register: (email: string, password: string, fullName: string) => Promise<void>;
   logout: () => Promise<void>;
+  updateProfile: (changes: { full_name?: string; email?: string }) => Promise<void>;
 }
 
 const USER_STORAGE_KEY = '@nusajalur_cached_user';
@@ -62,6 +63,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(res.user);
   };
 
+  const updateProfile = async (changes: { full_name?: string; email?: string }) => {
+    const updated = await apiService.updateProfile(changes);
+    await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(updated));
+    setUser(updated);
+  };
+
   const logout = async () => {
     await clearAuthToken();
     await AsyncStorage.removeItem(USER_STORAGE_KEY);
@@ -79,6 +86,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loginDemo,
         register,
         logout,
+        updateProfile,
       }}
     >
       {children}

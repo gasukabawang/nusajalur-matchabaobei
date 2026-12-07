@@ -106,6 +106,28 @@ export interface CulturalContextResponse {
   stale: boolean;
 }
 
+export interface NearbyPlaceItem {
+  id: string;
+  name: string;
+  category?: string | null;
+  lat: number;
+  lon: number;
+  distance_m?: number | null;
+  outdoor: boolean;
+  opens?: string | null;
+  closes?: string | null;
+  closed_today: boolean;
+  visit_min?: number | null;
+  photo_url?: string | null;
+  photo_credit?: string | null;
+}
+
+export interface NearbyPlacesResponse {
+  trail_id: string;
+  places: NearbyPlaceItem[];
+  source: 'live' | 'cache' | 'fallback' | 'skipped';
+}
+
 export interface PharmacyStockInfo {
   p3k: boolean;
   obat_umum: boolean;
@@ -128,6 +150,7 @@ export interface HazardAlertItem {
   severity: string;
   description?: string | null;
   district_code?: string | null;
+  is_demo?: boolean;
 }
 
 export interface HealthSupportResponse {
@@ -136,7 +159,7 @@ export interface HealthSupportResponse {
   pharmacies: PharmacySupportItem[];
   hazard_alerts: HazardAlertItem[];
   hazard_label?: string | null;
-  source: 'live' | 'cache' | 'fallback';
+  source: 'live' | 'cache' | 'fallback' | 'demo';
   stale: boolean;
 }
 
