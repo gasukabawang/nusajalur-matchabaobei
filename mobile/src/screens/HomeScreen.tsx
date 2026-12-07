@@ -24,18 +24,10 @@ import { fmt } from '../i18n/translations';
 import { ProgressBar } from '../components/ui';
 import { Coords, formatDistance, getCurrentCoords } from '../utils/location';
 import { formatIDR, trailImage, trailText } from '../utils/format';
-
-type City = 'all' | 'Bandung' | 'Jakarta';
+// NusaJalur serves Bandung only (partner APIs cover Bandung too).
+const SERVICE_CITY = 'bandung';
 
 const THEMES = ['heritage', 'kuliner', 'alam', 'arsitektur', 'sejarah'];
-
-// Icons, not photos: a map for all cities, a flower for Bandung (the "City of Flowers"),
-// skyscrapers for Jakarta.
-const CITIES: { id: City; icon: React.ComponentProps<typeof Ionicons>['name']; tint: string; color: string }[] = [
-  { id: 'all', icon: 'map', tint: Colors.mint, color: Colors.primary },
-  { id: 'Bandung', icon: 'flower', tint: Colors.sunPale, color: Colors.amber },
-  { id: 'Jakarta', icon: 'business', tint: Colors.primaryPale, color: Colors.primary },
-];
 
 export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const { user, logout } = useAuth();
@@ -43,7 +35,6 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const insets = useSafeAreaInsets();
 
   const [trails, setTrails] = useState<Trail[]>([]);
-  const [city, setCity] = useState<City>('all');
   const [theme, setTheme] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [coords, setCoords] = useState<Coords | null>(null);
@@ -66,19 +57,19 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     try {
       setError(null);
       const res = await apiService.getTrails({
-        city: city === 'all' ? undefined : city,
         theme: theme ?? undefined,
         lat: coords?.lat,
         lon: coords?.lon,
       });
-      setTrails(res.trails);
+      // Older servers may still list Jakarta rows; only show Bandung.
+      setTrails(res.trails.filter((tr) => (tr.city || '').toLowerCase().includes(SERVICE_CITY)));
     } catch (err: any) {
       if (!(await handleAuthError(err))) setError(err?.message || t.home.loadError);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [city, theme, coords]);
+  }, [theme, coords]);
 
   useEffect(() => {
     loadTrails();
@@ -125,7 +116,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     <View>
       {/* Hero */}
       <ImageBackground
-        source={{ uri: trailImage(city === 'Jakarta' ? 'trail-jkt-kotatua-sundakelapa' : 'trail-braga-heritage', 'hero') }}
+        source={{ uri: trailImage('trail-braga-heritage', 'hero') }}
         style={[styles.hero, { paddingTop: insets.top + 14 }]}
       >
         <LinearGradient
@@ -232,31 +223,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           </View>
         )}
 
-        {/* Cities */}
-        <Text style={styles.sectionTitle}>{t.home.cityTitle}</Text>
-        <View style={styles.cities}>
-          {CITIES.map((c) => {
-            const active = city === c.id;
-            return (
-              <TouchableOpacity
-                key={c.id}
-                style={styles.city}
-                onPress={() => setCity(c.id)}
-                activeOpacity={0.85}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-              >
-                <View style={[styles.cityRing, active && styles.cityRingOn]}>
-                  <View style={[styles.cityIcon, { backgroundColor: active ? Colors.primary : c.tint }]}>
-                    <Ionicons name={c.icon} size={26} color={active ? '#fff' : c.color} />
-                  </View>
-                </View>
-                <Text style={[styles.cityText, active && styles.cityTextOn]}>{c.id === 'all' ? t.home.cityAll : c.id}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
+        <Text style={styles.sectionTitle}>{t.home.themeTitle}</Text>
         {/* Themes */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} style={styles.chipsScroll}>
           {[null, ...THEMES].map((th) => {
@@ -467,13 +434,6 @@ const styles = StyleSheet.create({
   sectionRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 24, marginBottom: 2 },
   sectionAside: { fontSize: 13, color: Colors.muted, fontWeight: '600' },
 
-  cities: { flexDirection: 'row', gap: 18 },
-  city: { alignItems: 'center', gap: 6 },
-  cityRing: { padding: 3, borderRadius: 38, borderWidth: 2, borderColor: 'transparent' },
-  cityRingOn: { borderColor: Colors.teal },
-  cityIcon: { width: 62, height: 62, borderRadius: 31, alignItems: 'center', justifyContent: 'center' },
-  cityText: { fontSize: 13, fontWeight: '600', color: Colors.inkSoft },
-  cityTextOn: { color: Colors.primary, fontWeight: '700' },
 
   chipsScroll: { marginTop: 18, marginHorizontal: -20 },
   chips: { gap: 8, paddingHorizontal: 20 },

@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { User } from '../types';
 import { apiService } from '../api/apiService';
-import { setAuthToken, clearAuthToken, getAuthToken } from '../api/client';
+import { setAuthToken, clearAuthToken, getAuthToken, ApiError } from '../api/client';
 
 interface AuthContextType {
   user: User | null;
@@ -12,10 +12,30 @@ interface AuthContextType {
   loginDemo: () => Promise<void>;
   register: (email: string, password: string, fullName: string) => Promise<void>;
   logout: () => Promise<void>;
-  updateProfile: (changes: { full_name?: string; email?: string }) => Promise<void>;
+  /** Resolves to 'server' when the backend saved it, 'device' when only this phone kept the new name. */
+  updateProfile: (changes: { full_name?: string; email?: string }) => Promise<'server' | 'device'>;
 }
 
 const USER_STORAGE_KEY = '@nusajalur_cached_user';
+// Names changed while the server had no profile endpoint yet, keyed by user id.
+const NAME_OVERRIDES_KEY = '@nusajalur_name_overrides';
+
+async function readOverrides(): Promise<Record<string, string>> {
+  try {
+    return JSON.parse((await AsyncStorage.getItem(NAME_OVERRIDES_KEY)) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+async function withOverride(u: User): Promise<User> {
+  const name = (await readOverrides())[String(u.id)];
+  return name ? { ...u, full_name: name } : u;
+}
+
+/** Old servers answer 404/405 for routes they do not have yet. */
+export const isMissingEndpoint = (err: unknown) =>
+  err instanceof ApiError && (err.status === 404 || err.status === 405);
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 
@@ -45,10 +65,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (email: string, password: string) => {
     const res = await apiService.login(email, password);
+    const u = await withOverride(res.user);
     await setAuthToken(res.access_token);
-    await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(res.user));
+    await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(u));
     setToken(res.access_token);
-    setUser(res.user);
+    setUser(u);
   };
 
   const loginDemo = async () => {
@@ -63,10 +84,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(res.user);
   };
 
-  const updateProfile = async (changes: { full_name?: string; email?: string }) => {
-    const updated = await apiService.updateProfile(changes);
-    await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(updated));
-    setUser(updated);
+  const updateProfile = async (changes: { full_name?: string; email?: string }): Promise<'server' | 'device'> => {
+    const overrides = await readOverrides();
+    try {
+      const updated = await apiService.updateProfile(changes);
+      if (user) delete overrides[String(user.id)];
+      await AsyncStorage.setItem(NAME_OVERRIDES_KEY, JSON.stringify(overrides));
+      await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(updated));
+      setUser(updated);
+      return 'server';
+    } catch (err) {
+      // Server without the profile endpoint: keep a new name on this phone; an email needs the server.
+      if (!isMissingEndpoint(err) || changes.email || !changes.full_name || !user) throw err;
+      overrides[String(user.id)] = changes.full_name;
+      await AsyncStorage.setItem(NAME_OVERRIDES_KEY, JSON.stringify(overrides));
+      const updated = { ...user, full_name: changes.full_name };
+      await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(updated));
+      setUser(updated);
+      return 'device';
+    }
   };
 
   const logout = async () => {

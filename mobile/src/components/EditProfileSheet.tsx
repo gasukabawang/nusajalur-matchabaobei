@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, TextInput } from './Text';
 import { PillButton } from './ui';
 import { Colors } from '../theme/colors';
-import { useAuth } from '../context/AuthContext';
+import { useAuth, isMissingEndpoint } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { apiService } from '../api/apiService';
 
@@ -52,10 +52,10 @@ export const EditProfileSheet: React.FC<{ visible: boolean; onClose: () => void 
       const changes: { full_name?: string; email?: string } = {};
       if (name.trim() !== user?.full_name) changes.full_name = name.trim();
       if (email.trim().toLowerCase() !== user?.email) changes.email = email.trim();
-      await updateProfile(changes);
-      setProfileMsg({ ok: true, text: t.profile.saved });
+      const where = await updateProfile(changes);
+      setProfileMsg({ ok: true, text: where === 'device' ? t.profile.savedDevice : t.profile.saved });
     } catch (err: any) {
-      setProfileMsg({ ok: false, text: err?.message || t.common.error });
+      setProfileMsg({ ok: false, text: isMissingEndpoint(err) ? t.profile.emailUnavailable : err?.message || t.common.error });
     } finally {
       setSaving(false);
     }
@@ -74,7 +74,7 @@ export const EditProfileSheet: React.FC<{ visible: boolean; onClose: () => void 
       setNewPw('');
       setPwMsg({ ok: true, text: t.profile.passwordSaved });
     } catch (err: any) {
-      setPwMsg({ ok: false, text: err?.message || t.common.error });
+      setPwMsg({ ok: false, text: isMissingEndpoint(err) ? t.profile.passwordUnavailable : err?.message || t.common.error });
     } finally {
       setPwSaving(false);
     }
