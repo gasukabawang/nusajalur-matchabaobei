@@ -1,5 +1,6 @@
 from typing import List, Optional
 from sqlalchemy.orm import Session, joinedload
+from app.core.config import settings
 from app.domain.models import Trail, Waypoint, Curator
 
 
@@ -21,6 +22,8 @@ class TrailRepository:
         )
         if theme:
             query = query.filter(Trail.theme.ilike(f"%{theme}%"))
+        if settings.SERVICE_CITY:
+            query = query.filter(Trail.city.ilike(f"%{settings.SERVICE_CITY}%"))
         if city:
             query = query.filter(Trail.city.ilike(f"%{city}%"))
         if max_duration_min:
@@ -52,8 +55,7 @@ class TrailRepository:
         )
 
     def get_all_waypoints(self) -> List[Waypoint]:
-        return (
-            self.db.query(Waypoint)
-            .options(joinedload(Waypoint.trail))
-            .all()
-        )
+        query = self.db.query(Waypoint).options(joinedload(Waypoint.trail))
+        if settings.SERVICE_CITY:
+            query = query.join(Waypoint.trail).filter(Trail.city.ilike(f"%{settings.SERVICE_CITY}%"))
+        return query.all()
