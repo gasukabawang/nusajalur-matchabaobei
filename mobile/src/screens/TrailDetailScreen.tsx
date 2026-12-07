@@ -1,496 +1,464 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
-  Text,
   ScrollView,
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
   Image,
+  ImageBackground,
+  Linking,
   Modal,
-  Alert,
 } from 'react-native';
+import { Text } from '../components/Text';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { Colors } from '../theme/colors';
+import { Colors, Shadow } from '../theme/colors';
 import { apiService } from '../api/apiService';
-import { Trail, PricingCalculation, CulturalContextResponse, HealthSupportResponse } from '../types';
+import { Trail, PricingCalculation, CulturalContextResponse, HealthSupportResponse, NearbyPlaceItem, NearbyPlacesResponse, PassDetail } from '../types';
 import { useLanguage } from '../context/LanguageContext';
-import { TRAIL_TRANSLATIONS_EN } from '../theme/trailAssets';
+import { fmt, Language, TranslationKeys } from '../i18n/translations';
+import { HAZARDS_EN } from '../i18n/contentEn';
+import { formatDistance } from '../utils/location';
+import { LegStats, PillButton } from '../components/ui';
+import { splitLegs } from '../utils/legs';
+import { curatorBio, formatIDR, nextDays, stopText, trailImage, trailText } from '../utils/format';
 
-interface TrailDetailScreenProps {
-  route: any;
-  navigation: any;
-}
+type IconName = React.ComponentProps<typeof Ionicons>['name'];
+type Tab = 'route' | 'around' | 'safety';
 
-export const TrailDetailScreen: React.FC<TrailDetailScreenProps> = ({ route, navigation }) => {
+// Off-peak window on the backend is 05:00–08:30.
+const TIME_SLOTS = [
+  { time: '06:30', offPeak: true },
+  { time: '08:00', offPeak: true },
+  { time: '10:00', offPeak: false },
+  { time: '15:00', offPeak: false },
+];
+
+export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ route, navigation }) => {
   const { trailId } = route.params;
   const { t, language } = useLanguage();
+  const insets = useSafeAreaInsets();
+  const days = useMemo(() => nextDays(5, language), [language]);
+
   const [trail, setTrail] = useState<Trail | null>(null);
   const [pricing, setPricing] = useState<PricingCalculation | null>(null);
-  const [culturalContext, setCulturalContext] = useState<CulturalContextResponse | null>(null);
-  const [healthSupport, setHealthSupport] = useState<HealthSupportResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [visitTime, setVisitTime] = useState('07:00'); // Default to off-peak morning
-  const [showCheckoutModal, setShowCheckoutModal] = useState(false);
+  const [culture, setCulture] = useState<CulturalContextResponse | null>(null);
+  const [health, setHealth] = useState<HealthSupportResponse | null>(null);
+  const [places, setPlaces] = useState<NearbyPlacesResponse | null>(null);
+  const [partnerLoading, setPartnerLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>('route');
+  const [visitDate, setVisitDate] = useState(days[0].iso);
+  const [visitTime, setVisitTime] = useState(TIME_SLOTS[0].time);
+  const [pricingLoading, setPricingLoading] = useState(false);
+
+  const [sheet, setSheet] = useState<'closed' | 'summary' | 'success'>('closed');
   const [buying, setBuying] = useState(false);
+  const [buyError, setBuyError] = useState<string | null>(null);
+  const [newPass, setNewPass] = useState<PassDetail | null>(null);
+
+  // Partner data is optional — the page works without it.
+  const loadPartners = useCallback(() => {
+    setPartnerLoading(true);
+    Promise.all([
+      apiService.getTrailCulturalContext(trailId).then(setCulture).catch(() => setCulture(null)),
+      apiService.getTrailHealthSupport(trailId).then(setHealth).catch(() => setHealth(null)),
+      apiService.getTrailNearbyPlaces(trailId).then(setPlaces).catch(() => setPlaces(null)),
+    ]).finally(() => setPartnerLoading(false));
+  }, [trailId]);
 
   useEffect(() => {
-    loadData();
-  }, [trailId, visitTime]);
+    setLoadError(null);
+    apiService
+      .getTrailDetail(trailId)
+      .then(setTrail)
+      .catch((err) => setLoadError(err?.message || t.detail.loadError));
+    loadPartners();
+  }, [trailId]);
 
-  const loadData = async () => {
-    try {
-      const [tData, pData, cData, hData] = await Promise.all([
-        apiService.getTrailDetail(trailId),
-        apiService.getTrailPricing(trailId, visitTime),
-        apiService.getTrailCulturalContext(trailId).catch(() => null),
-        apiService.getTrailHealthSupport(trailId).catch(() => null),
-      ]);
-      setTrail(tData);
-      setPricing(pData);
-      setCulturalContext(cData);
-      setHealthSupport(hData);
-    } catch (err: any) {
-      Alert.alert(t.detail.loadError, err?.message || t.detail.loadErrorDesc);
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    setPricingLoading(true);
+    apiService
+      .getTrailPricing(trailId, visitTime, visitDate)
+      .then(setPricing)
+      .catch(() => setPricing(null))
+      .finally(() => setPricingLoading(false));
+  }, [trailId, visitTime, visitDate]);
 
-  const handlePurchasePass = async () => {
+  const book = async () => {
     setBuying(true);
+    setBuyError(null);
     try {
-      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      const newPass = await apiService.purchasePass({
-        trail_id: trailId,
-        visit_time: visitTime,
-      });
-
-      setShowCheckoutModal(false);
-      Alert.alert(
-        t.detail.purchaseSuccess,
-        t.detail.purchaseSuccessMsg.replace('{title}', trail?.title || ''),
-        [
-          {
-            text: t.detail.startWalking,
-            onPress: () => navigation.navigate('Checkin', { passId: newPass.id, trailTitle: trail?.title }),
-          },
-          {
-            text: t.detail.viewMyPasses,
-            onPress: () => navigation.navigate('PassesTab'),
-          },
-        ]
-      );
+      const pass = await apiService.purchasePass({ trail_id: trailId, visit_date: visitDate, visit_time: visitTime });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      setNewPass(pass);
+      setSheet('success');
     } catch (err: any) {
-      Alert.alert(t.common.error, err?.message || 'Transaction error');
+      setBuyError(err?.message || t.common.error);
     } finally {
       setBuying(false);
     }
   };
 
-  if (loading || !trail) {
+  if (!trail) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={Colors.primary} />
-        <Text style={styles.loadingText}>{t.common.loading}</Text>
+      <View style={styles.center}>
+        {loadError ? (
+          <>
+            <Ionicons name="cloud-offline-outline" size={40} color={Colors.muted} />
+            <Text style={styles.centerText}>{loadError}</Text>
+            <PillButton label={t.common.close} variant="soft" onPress={() => navigation.goBack()} />
+          </>
+        ) : (
+          <ActivityIndicator color={Colors.primary} />
+        )}
       </View>
     );
   }
 
-  const formatPrice = (price: number) => t.common.idr + ' ' + price.toLocaleString('id-ID');
+  const { title, description } = trailText(trail, language);
+  const waypoints = trail.waypoints ?? [];
+  const radius = waypoints[0]?.radius_m ?? 50;
+  const legs = splitLegs(waypoints, trail);
+  const selectedSlot = TIME_SLOTS.find((s) => s.time === visitTime);
+  // Cheapest slot is off-peak: base price minus the 20% morning discount.
+  const fromPrice = Math.round(trail.price_idr * 0.8);
 
-  const isEn = language === 'en';
-  const localized = isEn && trail && TRAIL_TRANSLATIONS_EN[trail.id] ? TRAIL_TRANSLATIONS_EN[trail.id] : null;
-  const displayTitle = localized ? localized.title : trail.title;
-  const displayDesc = localized ? localized.description : trail.description;
+  const rainRisk = pricing?.rain_risk ?? null;
+  const rain = rainRisk && rainRisk.level !== 'unknown' ? rainRisk : null;
+  const event = pricing?.event_demand && pricing.event_demand.multiplier > 1 ? pricing.event_demand : null;
 
   return (
     <View style={styles.container}>
-      {/* Top Header Navigation */}
-      <View style={styles.topNav}>
-        <TouchableOpacity style={styles.navButton} onPress={() => navigation.goBack()}>
-          <Ionicons name="arrow-back" size={20} color={Colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.navTitle} numberOfLines={1}>
-          {t.detail.navTitle}
-        </Text>
-        <View style={{ width: 40 }} />
-      </View>
-
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* Hero Card */}
-        <View style={styles.heroCard}>
-          <View style={styles.themeRow}>
-            <View style={styles.themePill}>
-              <Text style={styles.themePillText}>{trail.theme.toUpperCase()}</Text>
-            </View>
-            <View style={styles.cityPill}>
-              <Ionicons name="location-sharp" size={12} color={Colors.sky} />
-              <Text style={styles.cityPillText}>{trail.city}</Text>
-            </View>
-          </View>
-
-          <Text style={styles.trailTitle}>{displayTitle}</Text>
-          <Text style={styles.trailDesc}>{displayDesc}</Text>
-
-          {/* Metric Badges */}
-          <View style={styles.metricsGrid}>
-            <View style={styles.metricBox}>
-              <Ionicons name="walk" size={18} color={Colors.primary} />
-              <Text style={styles.metricBig}>{trail.distance_km} km</Text>
-              <Text style={styles.metricLabel}>{t.detail.distanceMetric}</Text>
-            </View>
-            <View style={styles.metricBox}>
-              <Ionicons name="time" size={18} color={Colors.sky} />
-              <Text style={styles.metricBig}>{trail.est_duration_min} {t.home.duration}</Text>
-              <Text style={styles.metricLabel}>{t.detail.durationMetric}</Text>
-            </View>
-            <View style={styles.metricBox}>
-              <Ionicons name="flame" size={18} color={Colors.amber} />
-              <Text style={styles.metricBig}>{trail.est_kcal}</Text>
-              <Text style={styles.metricLabel}>{t.detail.kcalMetric}</Text>
-            </View>
-            <View style={styles.metricBox}>
-              <Ionicons name="footsteps" size={18} color={Colors.primaryLight} />
-              <Text style={styles.metricBig}>{trail.est_steps.toLocaleString()}</Text>
-              <Text style={styles.metricLabel}>{t.detail.stepsMetric}</Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Curator Profile */}
-        <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>{t.detail.curator}</Text>
-          <View style={styles.curatorCard}>
-            <Image source={{ uri: trail.curator.avatar_url }} style={styles.curatorBigAvatar} />
-            <View style={styles.curatorDetails}>
-              <View style={styles.curatorNameRow}>
-                <Text style={styles.curatorBigName}>{trail.curator.name}</Text>
-                <Ionicons name="checkmark-circle" size={16} color={Colors.primary} />
-              </View>
-              <Text style={styles.curatorBadgeTag}>{trail.curator.badge || t.detail.curatorCertified}</Text>
-              <Text style={styles.curatorBioText}>{trail.curator.bio}</Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Dynamic Pricing Selector */}
-        <View style={styles.sectionCard}>
-          <View style={styles.pricingTitleBlock}>
-            <Text style={styles.sectionTitle}>{t.detail.pricing}</Text>
-            <View style={styles.offPeakDiscountTag}>
-              <Ionicons name="sparkles" size={12} color={Colors.amber} />
-              <Text style={styles.offPeakDiscountText}>{t.detail.offPeakDesc}</Text>
-            </View>
-          </View>
-          <Text style={styles.pricingSub}>
-            {t.detail.pricingSub}
-          </Text>
-
-          <View style={styles.timeOptionRow}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 130 }}>
+        {/* Hero */}
+        <ImageBackground source={{ uri: trailImage(trail.id, 'hero') }} style={styles.hero}>
+          <LinearGradient
+            colors={['rgba(0,35,43,0.5)', 'rgba(0,35,43,0)', 'rgba(0,35,43,0.75)']}
+            locations={[0, 0.35, 1]}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={[styles.heroBar, { paddingTop: insets.top + 8 }]}>
             <TouchableOpacity
-              style={[
-                styles.timeOptionBtn,
-                visitTime === '07:00' && styles.timeOptionBtnActive,
-              ]}
-              onPress={() => setVisitTime('07:00')}
+              style={styles.roundBtn}
+              onPress={() => navigation.goBack()}
+              accessibilityRole="button"
+              accessibilityLabel="Back"
             >
-              <Ionicons
-                name="sunny"
-                size={16}
-                color={visitTime === '07:00' ? Colors.amber : Colors.textMuted}
-              />
-              <Text
-                style={[
-                  styles.timeOptionText,
-                  visitTime === '07:00' && styles.timeOptionTextActive,
-                ]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-              >
-                07:00 ({t.home.alam === 'Nature' ? 'Morning' : 'Pagi'})
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.timeOptionBtn,
-                visitTime === '11:00' && styles.timeOptionBtnActive,
-              ]}
-              onPress={() => setVisitTime('11:00')}
-            >
-              <Ionicons
-                name="time-outline"
-                size={16}
-                color={visitTime === '11:00' ? Colors.primary : Colors.textMuted}
-              />
-              <Text
-                style={[
-                  styles.timeOptionText,
-                  visitTime === '11:00' && styles.timeOptionTextActive,
-                ]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-              >
-                11:00 ({t.home.alam === 'Nature' ? 'Normal' : 'Normal'})
-              </Text>
+              <Ionicons name="chevron-back" size={22} color={Colors.ink} />
             </TouchableOpacity>
           </View>
+          <View style={styles.heroBottom}>
+            <View style={styles.themeChip}>
+              <Text style={styles.themeChipText}>{t.home.themes[trail.theme] ?? trail.theme}</Text>
+            </View>
+            <Text style={styles.title}>{title}</Text>
+            <View style={styles.placeRow}>
+              <Ionicons name="location-outline" size={15} color="rgba(255,255,255,0.9)" />
+              <Text style={styles.placeText}>
+                {trail.city} · {waypoints.length} {t.common.stops}
+              </Text>
+            </View>
+          </View>
+        </ImageBackground>
 
-          {pricing && (
-            <View style={styles.pricingReceipt}>
-              <View style={styles.receiptLine}>
-                <Text style={styles.receiptLabel}>{t.detail.priceLabel}</Text>
-                <Text style={styles.receiptVal}>{formatPrice(pricing.base_trail_price_idr)}</Text>
+        <View style={styles.body}>
+          <Text style={styles.desc}>{description}</Text>
+
+          {/* Quick facts */}
+          <View style={styles.facts}>
+            <Fact icon="walk" tint={Colors.tealPale} color={Colors.teal} value={`${trail.distance_km} km`} label={t.detail.distance} />
+            <Fact icon="time" tint={Colors.sunPale} color={Colors.amber} value={`${trail.est_duration_min} ${t.common.min}`} label={t.detail.duration} />
+            <Fact icon="flame" tint="#FBE7DD" color="#C2582B" value={`${trail.est_kcal}`} label={t.detail.kcal} />
+            <Fact icon="footsteps" tint={Colors.primaryPale} color={Colors.primary} value={trail.est_steps.toLocaleString('id-ID')} label={t.detail.steps} />
+          </View>
+
+          {/* Weather for the chosen visit (public Open-Meteo forecast) */}
+          <WeatherCard
+            rain={rain}
+            loading={pricingLoading}
+            when={(() => {
+              // The forecast is per day, so the card names the day, not an hour.
+              const d = days.find((x) => x.iso === visitDate);
+              if (!d) return '';
+              return d.iso === days[0].iso
+                ? fmt(t.detail.weatherToday, { day: d.day })
+                : fmt(t.detail.weatherSlot, { day: `${d.weekday}, ${d.day}` });
+            })()}
+            onChange={() => {
+              setBuyError(null);
+              setSheet('summary');
+            }}
+            t={t}
+          />
+
+          {(health?.hazard_alerts?.length ?? 0) > 0 && (
+            <TouchableOpacity style={styles.hazardBanner} onPress={() => setTab('safety')} activeOpacity={0.85}>
+              <Ionicons name="warning" size={18} color={Colors.danger} />
+              <Text style={styles.hazardBannerText}>
+                {fmt(t.detail.hazardBanner, { n: health!.hazard_alerts.length })}
+              </Text>
+              <Text style={styles.hazardBannerLink}>{t.detail.hazardSee}</Text>
+              <Ionicons name="chevron-forward" size={14} color={Colors.danger} />
+            </TouchableOpacity>
+          )}
+
+          {/* Curator */}
+          <View style={styles.curator}>
+            <Image source={{ uri: trail.curator.avatar_url }} style={styles.curatorImg} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.curatorBy}>{t.detail.curatedBy}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Text style={styles.curatorName} numberOfLines={1}>{trail.curator.name}</Text>
+                <Ionicons name="checkmark-circle" size={15} color={Colors.teal} />
               </View>
-              <View style={styles.receiptLine}>
-                <Text style={styles.receiptLabel}>{t.detail.waypointsSubtotal} ({pricing.num_waypoints} {t.detail.waypointCount})</Text>
-                <Text style={styles.receiptVal}>{formatPrice(pricing.waypoint_subtotal_idr)}</Text>
+              <Text style={styles.curatorBio} numberOfLines={2}>{curatorBio(trail.curator, language)}</Text>
+            </View>
+          </View>
+
+          {/* Tabs */}
+          <View style={styles.tabs}>
+            {(
+              [
+                { key: 'route', label: t.detail.tabRoute },
+                { key: 'around', label: t.detail.tabAround },
+                { key: 'safety', label: t.detail.tabSafety },
+              ] as { key: Tab; label: string }[]
+            ).map((it) => {
+              const active = tab === it.key;
+              return (
+                <TouchableOpacity
+                  key={it.key}
+                  onPress={() => setTab(it.key)}
+                  style={[styles.tab, active && styles.tabActive]}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Text style={[styles.tabText, active && styles.tabTextActive]}>{it.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {tab === 'route' && (
+            <View>
+              <Text style={styles.hint}>{fmt(t.detail.stopsHint, { r: radius })}</Text>
+              <View style={{ marginTop: 16 }}>
+                {waypoints.map((wp, idx) => (
+                  <View key={wp.id} style={styles.stop}>
+                    <View style={styles.rail}>
+                      <View style={styles.railDot} />
+                      {idx < waypoints.length - 1 && <View style={styles.railLine} />}
+                    </View>
+                    <View style={styles.stopCard}>
+                      <Text style={styles.stopLabel}>{fmt(t.detail.stopLabel, { n: wp.sequence })}</Text>
+                      <Text style={styles.stopName}>{wp.name}</Text>
+                      <LegStats
+                        leg={legs[wp.id]}
+                        first={idx === 0}
+                        startLabel={t.detail.legStart}
+                        stepsUnit={t.common.stepsUnit}
+                        kcalUnit={t.common.kcalUnit}
+                      />
+                      <Text style={styles.stopDesc}>
+                        {stopText(wp.id, language, { description: wp.description }).description}
+                      </Text>
+                      <View style={styles.voucher}>
+                        <Ionicons name="pricetag" size={13} color={Colors.amber} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.voucherName}>{wp.umkm_name}</Text>
+                          <Text style={styles.voucherText}>
+                            {stopText(wp.id, language, { promo: wp.promo_teaser }).promo}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                  </View>
+                ))}
               </View>
-              {pricing.is_off_peak && (
-                <View style={styles.receiptLine}>
-                  <Text style={styles.receiptDiscountLabel}>{t.detail.offPeakLabel}</Text>
-                  <Text style={styles.receiptDiscountVal}>-{formatPrice(pricing.discount_amount_idr)}</Text>
-                </View>
-              )}
-              <View style={styles.receiptDivider} />
-              <View style={styles.receiptTotalLine}>
-                <Text style={styles.receiptTotalLabel}>{t.detail.totalPrice}</Text>
-                <Text style={styles.receiptTotalVal}>{formatPrice(pricing.final_price_idr)}</Text>
-              </View>
-              {pricing.rain_risk && pricing.rain_risk.level !== 'unknown' && (
-                <Text style={[styles.pricingSub, { marginTop: 8, color: pricing.rain_risk.probability >= 70 ? '#F59E0B' : Colors.textSecondary }]}>
-                  Cuaca ({pricing.rain_risk.source}): Peluang hujan {pricing.rain_risk.probability}% ({pricing.rain_risk.level})
-                  {pricing.reschedule_free ? ' • Gratis jadwal ulang' : ''}
-                </Text>
-              )}
-              {pricing.event_demand && pricing.event_demand.multiplier > 1 && (
-                <Text style={[styles.pricingSub, { marginTop: 4, color: Colors.primary }]}>
-                  Acara Ramai ({pricing.event_demand.source}): {pricing.event_demand.event_name} ({pricing.event_demand.multiplier}x)
-                </Text>
-              )}
-              {pricing.hazard_active && (
-                <Text style={[styles.pricingSub, { marginTop: 4, color: '#EF4444' }]}>
-                  Peringatan bahaya aktif di sekitar rute • Gratis jadwal ulang
-                </Text>
-              )}
             </View>
           )}
+
+          {tab === 'around' && (
+            <AroundTab
+              culture={culture}
+              places={places?.places ?? []}
+              rainy={rainRisk?.level === 'medium' || rainRisk?.level === 'high'}
+              loading={partnerLoading}
+              onRetry={loadPartners}
+              t={t}
+            />
+          )}
+
+          {tab === 'safety' && (
+            <SafetyTab
+              health={health}
+              pricing={pricing}
+              loading={partnerLoading}
+              onRetry={loadPartners}
+              t={t}
+              lang={language}
+            />
+          )}
         </View>
-
-        {/* Cultural Context (Kel 3) */}
-        {culturalContext && culturalContext.source !== 'skipped' && (
-          <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>Konteks Budaya & Acara (Kel 3)</Text>
-            <Text style={styles.pricingSub}>
-              Sumber: {culturalContext.source}{culturalContext.stale ? ' (cache kedaluwarsa)' : ''}
-            </Text>
-            {culturalContext.events.length === 0 && culturalContext.stories.length === 0 ? (
-              <Text style={[styles.pricingSub, { marginTop: 6 }]}>Tidak ada acara atau kisah terdekat saat ini.</Text>
-            ) : (
-              <>
-                {culturalContext.events.map((ev) => (
-                  <View key={ev.id} style={{ marginTop: 8 }}>
-                    <Text style={{ color: Colors.textPrimary, fontWeight: '600' }}>• {ev.name}</Text>
-                    <Text style={styles.pricingSub}>
-                      {ev.start_date || '-'} {ev.setting ? `• ${ev.setting}` : ''}
-                    </Text>
-                  </View>
-                ))}
-                {culturalContext.stories.map((st) => (
-                  <View key={st.id} style={{ marginTop: 8 }}>
-                    <Text style={{ color: Colors.textPrimary, fontWeight: '600' }}>Kisah: {st.title}</Text>
-                    {st.summary ? <Text style={styles.pricingSub}>{st.summary}</Text> : null}
-                  </View>
-                ))}
-              </>
-            )}
-          </View>
-        )}
-
-        {/* Health Support (Kel 2) */}
-        {healthSupport && (
-          <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>Dukungan Kesehatan & Bahaya (Kel 2)</Text>
-            <Text style={styles.pricingSub}>
-              Sumber: {healthSupport.source}{healthSupport.stale ? ' (cache kedaluwarsa)' : ''}
-            </Text>
-            {healthSupport.hazard_alerts.length > 0 ? (
-              healthSupport.hazard_alerts.map((hz, idx) => (
-                <Text key={hz.id || idx} style={[styles.pricingSub, { marginTop: 6, color: '#EF4444' }]}>
-                  ⚠ {hz.title} ({hz.severity})
-                </Text>
-              ))
-            ) : healthSupport.hazard_label ? (
-              <Text style={[styles.pricingSub, { marginTop: 6 }]}>{healthSupport.hazard_label}</Text>
-            ) : null}
-            {healthSupport.pharmacies.length === 0 ? (
-              <Text style={[styles.pricingSub, { marginTop: 6 }]}>Data apotek terdekat belum tersedia.</Text>
-            ) : (
-              healthSupport.pharmacies.map((ph, idx) => (
-                <View key={`${ph.name}-${idx}`} style={{ marginTop: 8 }}>
-                  <Text style={{ color: Colors.textPrimary, fontWeight: '600' }}>
-                    • {ph.name} {ph.distance_m !== null && ph.distance_m !== undefined ? `(${Math.round(ph.distance_m)} m)` : ''}
-                  </Text>
-                  {ph.stock && (
-                    <Text style={styles.pricingSub}>
-                      Stok: {ph.stock.p3k ? 'P3K' : '-'}, {ph.stock.obat_umum ? 'Obat Umum' : '-'} • Kepercayaan: {Math.round(ph.stock.confidence * 100)}%
-                    </Text>
-                  )}
-                </View>
-              ))
-            )}
-          </View>
-        )}
-
-        {/* Waypoints Interactive List */}
-        <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>
-            {t.detail.waypoints} ({trail.waypoints?.length || 0})
-          </Text>
-          <Text style={styles.pricingSub}>
-            {t.detail.geofenceHint}
-          </Text>
-
-          <View style={styles.waypointsList}>
-            {trail.waypoints?.map((wp, idx) => (
-              <View key={wp.id} style={styles.waypointItem}>
-                <View style={styles.waypointSequenceCol}>
-                  <View style={styles.sequenceCircle}>
-                    <Text style={styles.sequenceNumber}>{wp.sequence}</Text>
-                  </View>
-                  {idx < (trail.waypoints?.length || 0) - 1 && <View style={styles.timelineLine} />}
-                </View>
-
-                <View style={styles.waypointContent}>
-                  <View style={styles.waypointTitleRow}>
-                    <Text style={styles.waypointName}>{wp.name}</Text>
-                    <View style={styles.radiusPill}>
-                      <Text style={styles.radiusPillText}>{t.detail.radius} {wp.radius_m}m</Text>
-                    </View>
-                  </View>
-                  <Text style={styles.waypointDesc}>{wp.description}</Text>
-
-                  {/* UMKM Partner Box */}
-                  <View style={styles.umkmBox}>
-                    <View style={styles.umkmHeader}>
-                      <Ionicons name="storefront" size={14} color={Colors.primary} />
-                      <Text style={styles.umkmNameText}>{wp.umkm_name}</Text>
-                    </View>
-                    <Text style={styles.umkmPromoTeaser}>{wp.promo_teaser}</Text>
-                    <View style={styles.lockedVoucherRow}>
-                      <Ionicons name="lock-closed" size={12} color={Colors.textMuted} />
-                      <Text style={styles.lockedVoucherText}>
-                        {t.detail.voucherHint}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-              </View>
-            ))}
-          </View>
-        </View>
-
-        <View style={{ height: 100 }} />
       </ScrollView>
 
-      {/* Floating Bottom Bar */}
-      <View style={styles.bottomBar}>
-        <View style={styles.bottomPriceCol}>
-          <Text style={styles.bottomPriceLabel}>{t.detail.totalPayment}</Text>
-          <Text style={styles.bottomPriceVal}>
-            {pricing ? formatPrice(pricing.final_price_idr) : formatPrice(trail.price_idr)}
+      {/* Bottom bar */}
+      <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.fromLabel}>{t.detail.from}</Text>
+          <Text style={styles.fromVal} numberOfLines={1} adjustsFontSizeToFit>
+            {formatIDR(fromPrice)}
           </Text>
         </View>
-
         <TouchableOpacity
-          style={styles.buyButton}
-          onPress={() => setShowCheckoutModal(true)}
+          style={styles.bookBtn}
           activeOpacity={0.88}
+          onPress={() => {
+            setBuyError(null);
+            setSheet('summary');
+          }}
+          accessibilityRole="button"
         >
-          <LinearGradient
-            colors={[Colors.primary, Colors.primaryMid]}
-            style={styles.buyButtonGradient}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-          >
-            <Text style={styles.buyButtonText}>{t.detail.buyPass}</Text>
-          </LinearGradient>
+          <Text style={styles.bookText}>{t.detail.book}</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Checkout Transparent Split Modal */}
-      <Modal visible={showCheckoutModal} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>{t.detail.confirmPurchase}</Text>
-              <TouchableOpacity onPress={() => setShowCheckoutModal(false)}>
-                <Ionicons name="close-circle" size={24} color={Colors.textMuted} />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.modalTrailName}>{trail.title}</Text>
-            <Text style={styles.modalSub}>
-              {t.detail.purchaseDesc} {visitTime} WIB ({pricing?.is_off_peak ? t.detail.offPeakDesc : 'Normal'})
-            </Text>
-
-            <View style={styles.splitBox}>
-              <Text style={styles.splitBoxTitle}>{t.detail.splitTitle}</Text>
-
-              <View style={styles.splitRow}>
-                <View style={styles.splitDotGreen} />
-                <Text style={styles.splitLabel}>{t.detail.splitUmkm}</Text>
-                <Text style={styles.splitVal}>
-                  {pricing ? formatPrice(Math.round(pricing.final_price_idr * 0.7)) : '-'}
-                </Text>
+      {/* Booking sheet */}
+      <Modal visible={sheet !== 'closed'} transparent animationType="slide" onRequestClose={() => setSheet('closed')}>
+        <View style={styles.overlay}>
+          <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => !buying && setSheet('closed')} />
+          <View style={[styles.modal, { paddingBottom: Math.max(insets.bottom, 20) + 4 }]}>
+            <View style={styles.handle} />
+            {sheet === 'success' && newPass ? (
+              <View style={{ alignItems: 'center', gap: 10 }}>
+                <View style={styles.successIcon}>
+                  <Ionicons name="checkmark" size={36} color="#fff" />
+                </View>
+                <Text style={styles.modalTitle}>{t.checkout.successTitle}</Text>
+                <Text style={[styles.hint, { textAlign: 'center' }]}>{t.checkout.successSub}</Text>
+                <PillButton
+                  label={t.checkout.startNow}
+                  style={{ alignSelf: 'stretch', marginTop: 8 }}
+                  onPress={() => {
+                    setSheet('closed');
+                    navigation.navigate('Checkin', { passId: newPass.id, trailId: trail.id });
+                  }}
+                />
+                <PillButton
+                  label={t.checkout.viewPasses}
+                  variant="ghost"
+                  style={{ alignSelf: 'stretch' }}
+                  onPress={() => {
+                    setSheet('closed');
+                    navigation.navigate('MainTabs', { screen: 'PassesTab' });
+                  }}
+                />
               </View>
+            ) : (
+              <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
+                <Text style={styles.modalTitle}>{t.checkout.title}</Text>
+                <Text style={styles.modalSub} numberOfLines={1}>{title}</Text>
 
-              <View style={styles.splitRow}>
-                <View style={styles.splitDotSky} />
-                <Text style={styles.splitLabel}>{t.detail.splitCurator}</Text>
-                <Text style={styles.splitVal}>
-                  {pricing ? formatPrice(Math.round(pricing.final_price_idr * 0.15)) : '-'}
-                </Text>
-              </View>
+                <Text style={styles.fieldLabel}>{t.checkout.date}</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                  {days.map((d) => {
+                    const active = d.iso === visitDate;
+                    return (
+                      <TouchableOpacity
+                        key={d.iso}
+                        onPress={() => setVisitDate(d.iso)}
+                        style={[styles.day, active && styles.optActive]}
+                      >
+                        <Text style={[styles.dayWeek, active && styles.optTextActive]}>{d.weekday}</Text>
+                        <Text style={[styles.dayNum, active && styles.optTextActive]}>{d.day}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
 
-              <View style={styles.splitRow}>
-                <View style={styles.splitDotAmber} />
-                <Text style={styles.splitLabel}>{t.detail.splitPlatform}</Text>
-                <Text style={styles.splitVal}>
-                  {pricing ? formatPrice(Math.round(pricing.final_price_idr * 0.15)) : '-'}
-                </Text>
-              </View>
-            </View>
+                <Text style={styles.fieldLabel}>{t.checkout.time}</Text>
+                <View style={styles.timeRow}>
+                  {TIME_SLOTS.map((slot) => {
+                    const active = slot.time === visitTime;
+                    return (
+                      <TouchableOpacity
+                        key={slot.time}
+                        onPress={() => setVisitTime(slot.time)}
+                        style={[styles.time, active && styles.optActive]}
+                      >
+                        <Text style={[styles.timeText, active && styles.optTextActive]}>{slot.time}</Text>
+                        {slot.offPeak && (
+                          <View style={styles.saveBadge}>
+                            <Text style={styles.saveText}>−20%</Text>
+                          </View>
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
 
-            <View style={styles.modalTotalRow}>
-              <Text style={styles.modalTotalLabel}>{t.detail.totalBill}</Text>
-              <Text style={styles.modalTotalVal}>
-                {pricing ? formatPrice(pricing.final_price_idr) : '-'}
-              </Text>
-            </View>
+                <View style={styles.infoList}>
+                  {!selectedSlot?.offPeak && (
+                    <InfoLine icon="sunny-outline" color={Colors.amber} text={t.checkout.offPeakNote} />
+                  )}
+                  <InfoLine
+                    icon="rainy-outline"
+                    color={rain && rain.probability >= 70 ? Colors.danger : Colors.teal}
+                    text={
+                      rain
+                        ? fmt(t.checkout.rain, { p: rain.probability })
+                        : t.checkout.weatherUnknown
+                    }
+                  />
+                  {event && (
+                    <InfoLine icon="people-outline" color={Colors.primary} text={fmt(t.checkout.event, { name: event.event_name || '-' })} />
+                  )}
+                </View>
 
-            <TouchableOpacity
-              style={styles.confirmBuyBtn}
-              onPress={handlePurchasePass}
-              disabled={buying}
-              activeOpacity={0.88}
-            >
-              <LinearGradient
-                colors={[Colors.primary, Colors.primaryMid]}
-                style={styles.confirmBuyGradient}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-              >
-                {buying ? (
-                  <ActivityIndicator color="#fff" />
+                {pricing ? (
+                  <>
+                    <View style={styles.receipt}>
+                      <Line label={t.checkout.base} value={formatIDR(pricing.base_trail_price_idr)} />
+                      <Line label={fmt(t.checkout.stopsFee, { n: pricing.num_waypoints })} value={formatIDR(pricing.waypoint_subtotal_idr)} />
+                      {pricing.discount_amount_idr > 0 && (
+                        <Line label={t.checkout.discount} value={`−${formatIDR(pricing.discount_amount_idr)}`} color={Colors.teal} />
+                      )}
+                      <View style={styles.divider} />
+                      <Line label={t.checkout.total} value={formatIDR(pricing.final_price_idr)} bold />
+                    </View>
+
+                    <Text style={styles.fieldLabel}>{t.checkout.split}</Text>
+                    <View style={styles.splitBar}>
+                      <View style={{ flex: 70, backgroundColor: Colors.teal }} />
+                      <View style={{ flex: 15, backgroundColor: Colors.primary }} />
+                      <View style={{ flex: 15, backgroundColor: Colors.lemon }} />
+                    </View>
+                    <View style={styles.legend}>
+                      <Legend color={Colors.teal} label={`${t.checkout.umkm} 70%`} />
+                      <Legend color={Colors.primary} label={`${t.checkout.curator} 15%`} />
+                      <Legend color={Colors.lemon} label={`${t.checkout.platform} 15%`} />
+                    </View>
+                  </>
                 ) : (
-                  <Text style={styles.confirmBuyText}>{t.detail.confirmBtn}</Text>
+                  <View style={{ paddingVertical: 24 }}>
+                    <ActivityIndicator color={Colors.primary} />
+                  </View>
                 )}
-              </LinearGradient>
-            </TouchableOpacity>
+
+                {buyError && <Text style={styles.buyError}>{buyError}</Text>}
+                <PillButton
+                  label={pricing ? `${t.checkout.confirm} · ${formatIDR(pricing.final_price_idr)}` : t.checkout.confirm}
+                  onPress={book}
+                  loading={buying}
+                  disabled={!pricing || pricingLoading}
+                  style={{ marginTop: 20 }}
+                />
+              </ScrollView>
+            )}
           </View>
         </View>
       </Modal>
@@ -498,545 +466,713 @@ export const TrailDetailScreen: React.FC<TrailDetailScreenProps> = ({ route, nav
   );
 };
 
+/* ---------- Tabs ---------- */
+
+
+const AroundTab: React.FC<{
+  culture: CulturalContextResponse | null;
+  places: NearbyPlaceItem[];
+  rainy: boolean;
+  loading: boolean;
+  onRetry: () => void;
+  t: TranslationKeys;
+}> = ({ culture, places, rainy, loading, onRetry, t }) => {
+  if (loading) return <Loading />;
+  const events = culture?.events ?? [];
+  const stories = culture?.stories ?? [];
+  const offline = !culture || culture.source === 'fallback';
+  // When rain is expected, indoor places go first (stable sort keeps distance order).
+  const ordered = rainy ? [...places].sort((a, b) => Number(a.outdoor) - Number(b.outdoor)) : places;
+
+  return (
+    <View style={{ gap: 12 }}>
+      {ordered.length > 0 && (
+        <>
+          <Text style={styles.groupTitle}>{t.detail.placesTitle}</Text>
+          <Text style={styles.hint}>{rainy ? t.detail.placesRainSub : t.detail.placesSub}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingRight: 20 }} style={{ marginRight: -20 }}>
+            {ordered.map((pl) => (
+              <PlaceCard key={pl.id} place={pl} rainy={rainy} t={t} />
+            ))}
+          </ScrollView>
+        </>
+      )}
+      {events.length === 0 && stories.length === 0 ? (
+        ordered.length > 0 ? null : (
+        <EmptyState
+          icon={offline ? 'cloud-offline-outline' : 'calendar-clear-outline'}
+          title={offline ? t.detail.offlineTitle : t.detail.cultureEmptyTitle}
+          text={offline ? t.detail.partnerOffline : culture?.source === 'skipped' ? t.detail.cultureSkipped : t.detail.cultureEmpty}
+          onRetry={offline ? onRetry : undefined}
+          retryLabel={t.common.retry}
+        />
+        )
+      ) : (
+        <>
+          {events.length > 0 && <Text style={styles.groupTitle}>{t.detail.eventsTitle}</Text>}
+          {events.map((ev) => (
+            <ListRow
+              key={ev.id}
+              icon="calendar"
+              tint={Colors.sunPale}
+              color={Colors.amber}
+              title={ev.name}
+              sub={[ev.start_date, ev.setting].filter(Boolean).join(' · ')}
+            />
+          ))}
+          {stories.length > 0 && <Text style={styles.groupTitle}>{t.detail.storiesTitle}</Text>}
+          {stories.map((st) => (
+            <ListRow key={st.id} icon="book" tint={Colors.tealPale} color={Colors.teal} title={st.title} sub={st.summary || undefined} />
+          ))}
+        </>
+      )}
+    </View>
+  );
+};
+
+const SafetyTab: React.FC<{
+  health: HealthSupportResponse | null;
+  pricing: PricingCalculation | null;
+  loading: boolean;
+  onRetry: () => void;
+  t: TranslationKeys;
+  lang: Language;
+}> = ({ health, pricing, loading, onRetry, t, lang }) => {
+  const offline = !health || health.source === 'fallback';
+  const hazards = health?.hazard_alerts ?? [];
+  const showHazard = hazards.length > 0 || !!pricing?.hazard_active;
+  // Kel 2 only covers Bandung, so far-away results (e.g. for Jakarta trails) are hidden.
+  const pharmacies = (health?.pharmacies ?? []).filter((ph) => ph.distance_m == null || ph.distance_m <= 15000);
+
+  return (
+    <View style={{ gap: 12 }}>
+      {/* Always useful, needs no partner data */}
+      <View style={styles.emergency}>
+        <View style={[styles.rowIcon, { backgroundColor: 'rgba(255,255,255,0.18)' }]}>
+          <Ionicons name="call" size={18} color="#fff" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.emergencyTitle}>{t.detail.emergency}</Text>
+          <Text style={styles.emergencySub}>{t.detail.emergencySub}</Text>
+        </View>
+        <TouchableOpacity style={styles.callBtn} onPress={() => Linking.openURL('tel:112')} accessibilityRole="button">
+          <Text style={styles.callText}>{t.detail.call}</Text>
+        </TouchableOpacity>
+      </View>
+
+      {loading ? (
+        <Loading />
+      ) : offline ? (
+        <EmptyState
+          icon="cloud-offline-outline"
+          title={t.detail.offlineTitle}
+          text={t.detail.partnerOffline}
+          onRetry={onRetry}
+          retryLabel={t.common.retry}
+        />
+      ) : (
+        <>
+          {showHazard ? (
+            hazards.length > 0 ? (
+              <>
+                <Text style={styles.groupTitle}>{t.detail.hazardTitle}</Text>
+                {hazards.map((hz, i) => {
+                  const en = lang === 'en' && hz.id ? HAZARDS_EN[hz.id] : undefined;
+                  const level = (hz.severity || 'medium').toLowerCase();
+                  return (
+                    <View key={hz.id || i} style={styles.hazardCard}>
+                      <View style={styles.hazardHead}>
+                        <View style={[styles.rowIcon, { backgroundColor: '#fff' }]}>
+                          <Ionicons name="warning" size={18} color={Colors.danger} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.hazardTitle}>{en?.title ?? hz.title}</Text>
+                          <View style={styles.hazardTags}>
+                            <View style={[styles.sevPill, level === 'high' && { backgroundColor: Colors.danger }]}>
+                              <Text style={[styles.sevText, level === 'high' && { color: '#fff' }]}>
+                                {t.detail.severity[level] ?? hz.severity}
+                              </Text>
+                            </View>
+                            {hz.is_demo && (
+                              <View style={styles.demoPill}>
+                                <Text style={styles.demoPillText}>{t.detail.demoTag}</Text>
+                              </View>
+                            )}
+                          </View>
+                        </View>
+                      </View>
+                      {(en?.description ?? hz.description) ? (
+                        <Text style={styles.hazardDesc}>{en?.description ?? hz.description}</Text>
+                      ) : null}
+                      {hz.is_demo && <Text style={styles.demoNote}>{t.detail.demoNote}</Text>}
+                    </View>
+                  );
+                })}
+              </>
+            ) : (
+              <ListRow icon="warning" tint={Colors.dangerPale} color={Colors.danger} title={t.detail.hazard} />
+            )
+          ) : (
+            <ListRow icon="shield-checkmark" tint={Colors.tealPale} color={Colors.teal} title={t.detail.noHazard} />
+          )}
+
+          {/* Only shown when Kel 2 actually returns pharmacies near this route */}
+          {pharmacies.length > 0 && (
+            <>
+              <Text style={styles.groupTitle}>{t.detail.pharmaciesTitle}</Text>
+              {pharmacies.map((ph, i) => (
+                <TouchableOpacity
+                  key={`${ph.name}-${i}`}
+                  style={styles.listRow}
+                  activeOpacity={0.85}
+                  onPress={() => openPharmacy(ph)}
+                  accessibilityRole="link"
+                  accessibilityLabel={`${ph.name}, ${t.detail.openMaps}`}
+                >
+                  <View style={[styles.rowIcon, { backgroundColor: Colors.primaryPale }]}>
+                    <Ionicons name="medkit" size={17} color={Colors.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.rowTitle}>{ph.name}</Text>
+                    {ph.address ? <Text style={styles.rowSub} numberOfLines={1}>{ph.address}</Text> : null}
+                    <Text style={styles.rowMaps}>
+                      {[
+                        ph.distance_m != null ? formatDistance(ph.distance_m) : null,
+                        ph.stock?.p3k ? t.detail.stockP3k : null,
+                        ph.stock?.obat_umum ? t.detail.stockMeds : null,
+                        t.detail.openMaps,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Text>
+                  </View>
+                  <Ionicons name="navigate-circle" size={26} color={Colors.teal} />
+                </TouchableOpacity>
+              ))}
+            </>
+          )}
+        </>
+      )}
+    </View>
+  );
+};
+
+/* ---------- Small pieces ---------- */
+
+function placeHours(pl: NearbyPlaceItem, t: TranslationKeys) {
+  if (pl.closed_today) return t.detail.placeClosed;
+  if (!pl.opens || !pl.closes) return null;
+  if (pl.opens === '00:00' && pl.closes >= '23:59') return t.detail.placeAllDay;
+  return fmt(t.detail.placeHours, { o: pl.opens.replace(':', '.'), c: pl.closes.replace(':', '.') });
+}
+
+const PlaceCard = ({ place, rainy, t }: { place: NearbyPlaceItem; rainy: boolean; t: TranslationKeys }) => {
+  const hours = placeHours(place, t);
+  const category = place.category ? t.detail.placeCategory[place.category] ?? place.category : null;
+  return (
+    <TouchableOpacity
+      style={styles.placeCard}
+      activeOpacity={0.9}
+      onPress={() => openInMaps(`${place.name}, Bandung`)}
+      accessibilityRole="link"
+      accessibilityLabel={`${place.name}, ${t.detail.openMaps}`}
+    >
+      <View>
+        {place.photo_url ? (
+          <Image source={{ uri: place.photo_url }} style={styles.placeImg} />
+        ) : (
+          <View style={[styles.placeImg, { backgroundColor: Colors.mint }]} />
+        )}
+        {!place.outdoor && (
+          <View style={[styles.placeTag, rainy && { backgroundColor: Colors.lemon }]}>
+            <Ionicons name={rainy ? 'umbrella' : 'home'} size={11} color={Colors.ink} />
+            <Text style={styles.placeTagText}>{rainy ? t.detail.placeRain : t.detail.placeIndoor}</Text>
+          </View>
+        )}
+      </View>
+      <View style={styles.placeBody}>
+        <Text style={styles.placeName} numberOfLines={2}>{place.name}</Text>
+        {category ? <Text style={styles.placeCat}>{category}</Text> : null}
+        {place.distance_m != null && (
+          <View style={styles.placeMeta}>
+            <Ionicons name="walk" size={12} color={Colors.teal} />
+            <Text style={styles.placeMetaText}>{fmt(t.detail.placeFromLast, { d: formatDistance(place.distance_m) })}</Text>
+          </View>
+        )}
+        {hours && (
+          <View style={styles.placeMeta}>
+            <Ionicons name="time-outline" size={12} color={place.closed_today ? Colors.danger : Colors.inkSoft} />
+            <Text style={[styles.placeMetaText, place.closed_today && { color: Colors.danger }]}>{hours}</Text>
+          </View>
+        )}
+      </View>
+    </TouchableOpacity>
+  );
+};
+
+function openInMaps(query: string) {
+  Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`);
+}
+
+// Search by name + address so Maps opens the actual place; fall back to coordinates.
+function openPharmacy(ph: { name: string; address?: string | null; lat?: number | null; lon?: number | null }) {
+  const query = ph.address ? `${ph.name}, ${ph.address}` : ph.lat != null && ph.lon != null ? `${ph.lat},${ph.lon}` : ph.name;
+  openInMaps(query);
+}
+
+const WEATHER_ICON: Record<string, IconName> = { low: 'sunny', medium: 'partly-sunny', high: 'rainy' };
+
+const WeatherCard = ({
+  rain,
+  loading,
+  when,
+  onChange,
+  t,
+}: {
+  rain: { probability: number; level: string } | null;
+  loading: boolean;
+  when: string;
+  onChange: () => void;
+  t: TranslationKeys;
+}) => {
+  const wet = rain?.level === 'high';
+  return (
+    <LinearGradient
+      colors={wet ? ['#0E6973', '#005F73'] : ['#0A9396', '#005F73']}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={styles.weather}
+    >
+      <View style={styles.weatherBlob} />
+      <View style={styles.weatherTop}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.weatherTitle}>{t.detail.weatherTitle}</Text>
+          <View style={styles.slotRow}>
+            <Ionicons name="calendar-outline" size={13} color="rgba(255,255,255,0.85)" />
+            <Text style={styles.weatherWhen}>{when}</Text>
+          </View>
+        </View>
+        <TouchableOpacity onPress={onChange} hitSlop={8} accessibilityRole="button">
+          <Text style={styles.weatherChange}>{t.detail.changeSchedule}</Text>
+        </TouchableOpacity>
+      </View>
+
+      {loading && !rain ? (
+        <ActivityIndicator color="#fff" style={{ paddingVertical: 18 }} />
+      ) : rain ? (
+        <View style={styles.weatherMain}>
+          <Ionicons name={WEATHER_ICON[rain.level] ?? 'cloudy'} size={46} color={rain.level === 'low' ? Colors.lemon : '#fff'} />
+          <View style={{ flex: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+              <Text style={styles.weatherPct}>{rain.probability}%</Text>
+              <Text style={styles.weatherPctLabel}>{t.detail.weatherRain}</Text>
+            </View>
+            <Text style={styles.weatherDesc}>{t.detail.weatherLevel[rain.level] ?? ''}</Text>
+          </View>
+        </View>
+      ) : (
+        <View style={styles.weatherMain}>
+          <Ionicons name="cloudy-outline" size={40} color="rgba(255,255,255,0.8)" />
+          <Text style={[styles.weatherDesc, { flex: 1 }]}>{t.detail.weatherNone}</Text>
+        </View>
+      )}
+
+    </LinearGradient>
+  );
+};
+
+const Fact = ({ icon, tint, color, value, label }: { icon: IconName; tint: string; color: string; value: string; label: string }) => (
+  <View style={styles.fact}>
+    <View style={[styles.factIcon, { backgroundColor: tint }]}>
+      <Ionicons name={icon} size={18} color={color} />
+    </View>
+    <Text style={styles.factVal} numberOfLines={1}>{value}</Text>
+    <Text style={styles.factLabel}>{label}</Text>
+  </View>
+);
+
+const ListRow = ({ icon, tint, color, title, sub }: { icon: IconName; tint: string; color: string; title: string; sub?: string }) => (
+  <View style={styles.listRow}>
+    <View style={[styles.rowIcon, { backgroundColor: tint }]}>
+      <Ionicons name={icon} size={17} color={color} />
+    </View>
+    <View style={{ flex: 1 }}>
+      <Text style={styles.rowTitle}>{title}</Text>
+      {sub ? <Text style={styles.rowSub} numberOfLines={2}>{sub}</Text> : null}
+    </View>
+  </View>
+);
+
+const EmptyState = ({
+  icon,
+  title,
+  text,
+  onRetry,
+  retryLabel,
+}: {
+  icon: IconName;
+  title: string;
+  text: string;
+  onRetry?: () => void;
+  retryLabel: string;
+}) => (
+  <View style={styles.empty}>
+    <View style={styles.emptyIcon}>
+      <Ionicons name={icon} size={24} color={Colors.teal} />
+    </View>
+    <Text style={styles.emptyTitle}>{title}</Text>
+    <Text style={styles.emptyText}>{text}</Text>
+    {onRetry && (
+      <TouchableOpacity onPress={onRetry} style={styles.retryBtn} accessibilityRole="button">
+        <Text style={styles.retryText}>{retryLabel}</Text>
+      </TouchableOpacity>
+    )}
+  </View>
+);
+
+const Loading = () => (
+  <View style={{ paddingVertical: 28 }}>
+    <ActivityIndicator color={Colors.teal} />
+  </View>
+);
+
+const InfoLine = ({ icon, color, text, source }: { icon: IconName; color: string; text: string; source?: string }) => (
+  <View style={styles.infoLine}>
+    <Ionicons name={icon} size={17} color={color} />
+    <View style={{ flex: 1 }}>
+      <Text style={styles.infoText}>{text}</Text>
+      {source ? <Text style={styles.infoSource}>{source}</Text> : null}
+    </View>
+  </View>
+);
+
+const Line = ({ label, value, color, bold }: { label: string; value: string; color?: string; bold?: boolean }) => (
+  <View style={styles.line}>
+    <Text style={[styles.lineLabel, bold && styles.lineBold, color ? { color } : null]}>{label}</Text>
+    <Text style={[styles.lineVal, bold && styles.lineBold, color ? { color } : null]}>{value}</Text>
+  </View>
+);
+
+const Legend = ({ color, label }: { color: string; label: string }) => (
+  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
+    <Text style={styles.legendText}>{label}</Text>
+  </View>
+);
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: Colors.background,
-  },
-  loadingText: {
-    color: Colors.textMuted,
-    fontSize: 13,
-    marginTop: 10,
-  },
-  topNav: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 52,
-    paddingBottom: 12,
-    backgroundColor: Colors.background,
-  },
-  navButton: {
+  container: { flex: 1, backgroundColor: Colors.background },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 32, backgroundColor: Colors.background },
+  centerText: { color: Colors.inkSoft, textAlign: 'center' },
+
+  hero: { height: 400, justifyContent: 'space-between' },
+  heroBar: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 18 },
+  roundBtn: {
     width: 40,
     height: 40,
-    borderRadius: 12,
-    backgroundColor: Colors.surface,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: Colors.border,
   },
-  navTitle: {
-    color: Colors.textPrimary,
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  scrollContent: {
-    padding: 16,
-  },
-  heroCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: 24,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    marginBottom: 16,
-    overflow: 'hidden',
-  },
-  themeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  heroBottom: { paddingHorizontal: 20, paddingBottom: 44 },
+  themeChip: {
+    alignSelf: 'flex-start',
+    backgroundColor: Colors.lemon,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
     marginBottom: 10,
   },
-  themePill: {
-    backgroundColor: Colors.primaryXPale,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
+  themeChipText: { fontSize: 12, fontWeight: '700', color: Colors.ink },
+  title: { fontSize: 26, lineHeight: 32, fontWeight: '800', color: '#fff', letterSpacing: -0.5 },
+  placeRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8 },
+  placeText: { fontSize: 14, color: 'rgba(255,255,255,0.9)', fontWeight: '500' },
+
+  body: {
+    marginTop: -24,
+    backgroundColor: Colors.background,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 20,
+    paddingTop: 24,
   },
-  themePillText: {
-    color: Colors.primary,
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  cityPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Colors.skyLight,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  cityPillText: {
-    color: Colors.sky,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  trailTitle: {
-    color: Colors.textPrimary,
-    fontSize: 22,
-    fontWeight: '900',
-    marginBottom: 8,
-  },
-  trailDesc: {
-    color: Colors.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
-    marginBottom: 18,
-  },
-  metricsGrid: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    backgroundColor: Colors.surfaceSage,
-    borderRadius: 16,
-    padding: 12,
-  },
-  metricBox: {
-    alignItems: 'center',
+  desc: { fontSize: 15, lineHeight: 23, color: Colors.inkSoft },
+
+  facts: { flexDirection: 'row', marginTop: 20, gap: 8 },
+  fact: {
     flex: 1,
-  },
-  metricBig: {
-    color: Colors.textPrimary,
-    fontSize: 14,
-    fontWeight: '800',
-    marginTop: 4,
-  },
-  metricLabel: {
-    color: Colors.textMuted,
-    fontSize: 10,
-    marginTop: 2,
-  },
-  sectionCard: {
+    alignItems: 'center',
+    paddingVertical: 14,
+    borderRadius: 18,
     backgroundColor: Colors.surface,
-    borderRadius: 20,
-    padding: 18,
     borderWidth: 1,
     borderColor: Colors.border,
-    marginBottom: 16,
-    overflow: 'hidden',
   },
-  sectionTitle: {
-    color: Colors.textPrimary,
-    fontSize: 15,
-    fontWeight: '800',
-    marginBottom: 8,
-    flex: 1,
-    flexShrink: 1,
+  factIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
+  factVal: { fontSize: 14, fontWeight: '700', color: Colors.ink },
+  factLabel: { fontSize: 11, color: Colors.muted, marginTop: 2 },
+
+  weather: { marginTop: 14, padding: 16, borderRadius: 22, overflow: 'hidden' },
+  weatherBlob: {
+    position: 'absolute',
+    right: -40,
+    top: -50,
+    width: 160,
+    height: 160,
+    borderRadius: 80,
+    backgroundColor: 'rgba(186,217,206,0.18)',
   },
-  curatorCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    backgroundColor: Colors.surfaceSage,
-    borderRadius: 16,
-    padding: 14,
-  },
-  curatorBigAvatar: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    borderWidth: 2,
-    borderColor: Colors.primary,
-  },
-  curatorDetails: {
-    flex: 1,
-  },
-  curatorNameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  curatorBigName: {
-    color: Colors.textPrimary,
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  curatorBadgeTag: {
-    color: Colors.primary,
-    fontSize: 11,
-    fontWeight: '600',
-    marginVertical: 2,
-  },
-  curatorBioText: {
-    color: Colors.textSecondary,
-    fontSize: 11,
-    lineHeight: 16,
-  },
-  pricingTitleBlock: {
-    marginBottom: 8,
-    gap: 6,
-    width: '100%',
-  },
-  offPeakDiscountTag: {
-    alignSelf: 'flex-start',
-    maxWidth: '100%',
+  weatherTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 },
+  weatherTitle: { fontSize: 15, fontWeight: '700', color: '#fff' },
+  slotRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3 },
+  weatherWhen: { fontSize: 13, fontWeight: '500', color: 'rgba(255,255,255,0.85)' },
+  weatherChange: { fontSize: 13, fontWeight: '700', color: Colors.lemon },
+  weatherMain: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 12 },
+  weatherPct: { fontSize: 34, fontWeight: '800', color: '#fff', letterSpacing: -1 },
+  weatherPctLabel: { fontSize: 14, fontWeight: '600', color: 'rgba(255,255,255,0.85)' },
+  weatherDesc: { fontSize: 14, color: '#fff', fontWeight: '500', marginTop: 2 },
+  weatherFoot: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 14 },
+  freeBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: Colors.amberLight,
     paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  offPeakDiscountText: {
-    color: Colors.amber,
-    fontSize: 11,
-    fontWeight: '800',
-    flexShrink: 1,
-  },
-  pricingSub: {
-    color: Colors.textMuted,
-    fontSize: 12,
-    lineHeight: 17,
-    marginBottom: 12,
-  },
-  timeOptionRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 14,
-    width: '100%',
-  },
-  timeOptionBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    backgroundColor: Colors.surfaceSage,
-    paddingVertical: 10,
-    paddingHorizontal: 6,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-    overflow: 'hidden',
-  },
-  timeOptionBtnActive: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.primaryXPale,
-  },
-  timeOptionText: {
-    color: Colors.textMuted,
-    fontSize: 11.5,
-    fontWeight: '600',
-    flexShrink: 1,
-  },
-  timeOptionTextActive: {
-    color: Colors.primary,
-    fontWeight: '800',
-  },
-  pricingReceipt: {
-    backgroundColor: Colors.surfaceSage,
-    borderRadius: 14,
-    padding: 14,
-  },
-  receiptLine: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 6,
-  },
-  receiptLabel: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-  },
-  receiptVal: {
-    color: Colors.textPrimary,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  receiptDiscountLabel: {
-    color: Colors.amber,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  receiptDiscountVal: {
-    color: Colors.amber,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  receiptDivider: {
-    height: 1,
-    backgroundColor: Colors.border,
-    marginVertical: 8,
-  },
-  receiptTotalLine: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  receiptTotalLabel: {
-    color: Colors.textPrimary,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  receiptTotalVal: {
-    color: Colors.primary,
-    fontSize: 15,
-    fontWeight: '900',
-  },
-  waypointsList: {
-    marginTop: 6,
-  },
-  waypointItem: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  waypointSequenceCol: {
-    alignItems: 'center',
-    width: 28,
-  },
-  sequenceCircle: {
-    width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: Colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
+    backgroundColor: Colors.lemon,
   },
-  sequenceNumber: {
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  timelineLine: {
-    width: 2,
-    flex: 1,
-    backgroundColor: Colors.border,
-    marginVertical: 4,
-  },
-  waypointContent: {
-    flex: 1,
-    marginBottom: 20,
-  },
-  waypointTitleRow: {
+  freeText: { fontSize: 12, fontWeight: '700', color: Colors.ink },
+  weatherSource: { fontSize: 11, color: 'rgba(255,255,255,0.7)' },
+
+  curator: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 4,
+    gap: 12,
+    marginTop: 14,
+    padding: 14,
+    borderRadius: 18,
+    backgroundColor: Colors.mintPale,
   },
-  waypointName: {
-    color: Colors.textPrimary,
-    fontSize: 14,
-    fontWeight: '800',
+  curatorImg: { width: 48, height: 48, borderRadius: 24, backgroundColor: Colors.mint },
+  curatorBy: { fontSize: 12, color: Colors.muted },
+  curatorName: { fontSize: 15, fontWeight: '700', color: Colors.ink, flexShrink: 1 },
+  curatorBio: { fontSize: 13, color: Colors.inkSoft, lineHeight: 18, marginTop: 2 },
+
+  tabs: { flexDirection: 'row', gap: 8, marginTop: 26, marginBottom: 16 },
+  tab: { paddingHorizontal: 18, height: 38, borderRadius: 19, justifyContent: 'center', backgroundColor: Colors.surfaceAlt },
+  tabActive: { backgroundColor: Colors.primary },
+  tabText: { fontSize: 14, fontWeight: '600', color: Colors.inkSoft },
+  tabTextActive: { color: Colors.onDark },
+
+  hint: { fontSize: 13, lineHeight: 19, color: Colors.muted },
+
+  stop: { flexDirection: 'row', gap: 12 },
+  rail: { width: 14, alignItems: 'center', paddingTop: 20 },
+  railDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: Colors.teal, borderWidth: 3, borderColor: Colors.tealPale },
+  railLine: { width: 2, flex: 1, backgroundColor: Colors.mint, marginTop: 4 },
+  stopCard: {
     flex: 1,
-  },
-  radiusPill: {
-    backgroundColor: Colors.surfaceSage,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
+    marginBottom: 12,
+    padding: 14,
+    borderRadius: 18,
+    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
   },
-  radiusPillText: {
-    color: Colors.textMuted,
-    fontSize: 10,
-    fontWeight: '600',
+  stopLabel: { fontSize: 12, fontWeight: '700', color: Colors.teal },
+  stopName: { fontSize: 15, fontWeight: '700', color: Colors.ink, marginTop: 2 },
+  stopDesc: { fontSize: 13, lineHeight: 19, color: Colors.inkSoft, marginTop: 4 },
+  voucher: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
   },
-  waypointDesc: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    lineHeight: 17,
-    marginBottom: 10,
-  },
-  umkmBox: {
-    backgroundColor: Colors.surfaceSage,
-    borderRadius: 12,
-    padding: 10,
-    borderLeftWidth: 3,
-    borderLeftColor: Colors.primary,
-  },
-  umkmHeader: {
+  voucherName: { fontSize: 13, fontWeight: '700', color: Colors.ink },
+  voucherText: { fontSize: 12, lineHeight: 17, color: Colors.amber, marginTop: 1 },
+
+  hazardBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginBottom: 2,
+    gap: 8,
+    marginTop: 12,
+    paddingHorizontal: 14,
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: Colors.dangerPale,
   },
-  umkmNameText: {
-    color: Colors.primary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  umkmPromoTeaser: {
-    color: Colors.textPrimary,
-    fontSize: 11,
-    fontWeight: '600',
-    marginBottom: 6,
-  },
-  lockedVoucherRow: {
+  hazardBannerText: { flex: 1, fontSize: 13, fontWeight: '700', color: Colors.danger },
+  hazardBannerLink: { fontSize: 12, fontWeight: '700', color: Colors.danger },
+  hazardCard: { padding: 14, borderRadius: 18, backgroundColor: Colors.dangerPale, gap: 10 },
+  hazardHead: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  hazardTitle: { fontSize: 14, lineHeight: 19, fontWeight: '700', color: Colors.ink },
+  hazardTags: { flexDirection: 'row', gap: 6, marginTop: 6 },
+  sevPill: { paddingHorizontal: 8, height: 22, borderRadius: 11, justifyContent: 'center', backgroundColor: '#F6C9BD' },
+  sevText: { fontSize: 11, fontWeight: '700', color: Colors.danger },
+  demoPill: { paddingHorizontal: 8, height: 22, borderRadius: 11, justifyContent: 'center', backgroundColor: Colors.lemon },
+  demoPillText: { fontSize: 11, fontWeight: '700', color: Colors.ink },
+  hazardDesc: { fontSize: 13, lineHeight: 19, color: Colors.inkSoft },
+  demoNote: { fontSize: 11, color: Colors.muted, fontStyle: 'italic' },
+  rowMaps: { fontSize: 12, color: Colors.teal, fontWeight: '600', marginTop: 2 },
+  groupTitle: { fontSize: 15, fontWeight: '700', color: Colors.ink, marginTop: 6 },
+  placeCard: { width: 216, borderRadius: 20, backgroundColor: Colors.surface, overflow: 'hidden', ...Shadow.card },
+  placeImg: { width: '100%', height: 116 },
+  placeTag: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    height: 24,
+    paddingHorizontal: 9,
+    borderRadius: 12,
+    backgroundColor: '#fff',
   },
-  lockedVoucherText: {
-    color: Colors.textMuted,
-    fontSize: 10,
-    fontStyle: 'italic',
+  placeTagText: { fontSize: 11, fontWeight: '700', color: Colors.ink },
+  placeBody: { padding: 12, gap: 4 },
+  placeName: { fontSize: 14, fontWeight: '700', color: Colors.ink, lineHeight: 19 },
+  placeCat: { fontSize: 12, fontWeight: '600', color: Colors.amber },
+  placeMeta: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  placeMetaText: { fontSize: 12, color: Colors.inkSoft, fontWeight: '500' },
+  listRow: {
+    flexDirection: 'row',
+    gap: 12,
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 16,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
   },
-  bottomBar: {
+  rowIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  rowTitle: { fontSize: 14, fontWeight: '700', color: Colors.ink },
+  rowSub: { fontSize: 12, color: Colors.muted, marginTop: 2 },
+
+  emergency: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: 18,
+    backgroundColor: Colors.primary,
+  },
+  emergencyTitle: { fontSize: 15, fontWeight: '700', color: '#fff' },
+  emergencySub: { fontSize: 12, color: 'rgba(255,255,255,0.8)', marginTop: 2 },
+  callBtn: { height: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: Colors.lemon, justifyContent: 'center' },
+  callText: { fontSize: 13, fontWeight: '700', color: Colors.ink },
+
+  empty: {
+    alignItems: 'center',
+    paddingVertical: 24,
+    paddingHorizontal: 20,
+    borderRadius: 18,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  emptyIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: Colors.tealPale,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  emptyTitle: { fontSize: 15, fontWeight: '700', color: Colors.ink },
+  emptyText: { fontSize: 13, lineHeight: 19, color: Colors.muted, textAlign: 'center', marginTop: 4 },
+  retryBtn: { marginTop: 14, height: 36, paddingHorizontal: 18, borderRadius: 18, backgroundColor: Colors.primaryPale, justifyContent: 'center' },
+  retryText: { fontSize: 13, fontWeight: '700', color: Colors.primary },
+  sourceText: { fontSize: 11, color: Colors.muted, textAlign: 'center', marginTop: 4 },
+
+  bottom: {
     position: 'absolute',
-    bottom: 0,
     left: 0,
     right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    paddingHorizontal: 20,
+    paddingTop: 14,
     backgroundColor: Colors.surface,
     borderTopWidth: 1,
     borderTopColor: Colors.border,
-    paddingHorizontal: 20,
-    paddingTop: 14,
-    paddingBottom: 28,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    shadowColor: Colors.cardShadow,
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 1,
-    shadowRadius: 10,
-    elevation: 8,
   },
-  bottomPriceCol: {},
-  bottomPriceLabel: {
-    color: Colors.textMuted,
-    fontSize: 11,
-  },
-  bottomPriceVal: {
-    color: Colors.textPrimary,
-    fontSize: 18,
-    fontWeight: '900',
-  },
-  buyButton: {
-    borderRadius: 14,
-    overflow: 'hidden',
-  },
-  buyButtonGradient: {
-    paddingHorizontal: 22,
-    paddingVertical: 14,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  buyButtonText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: Colors.overlay,
-    justifyContent: 'flex-end',
-  },
-  modalContent: {
-    backgroundColor: Colors.surface,
+  fromLabel: { fontSize: 12, color: Colors.muted },
+  fromVal: { fontSize: 20, fontWeight: '800', color: Colors.ink, marginTop: 1 },
+  bookBtn: { height: 52, paddingHorizontal: 28, borderRadius: 26, backgroundColor: Colors.primary, justifyContent: 'center' },
+  bookText: { fontSize: 15, fontWeight: '700', color: Colors.onDark },
+
+  overlay: { flex: 1, backgroundColor: Colors.overlay, justifyContent: 'flex-end' },
+  modal: {
+    maxHeight: '88%',
+    backgroundColor: Colors.background,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    padding: 24,
-    paddingBottom: 36,
+    paddingHorizontal: 20,
+    paddingTop: 12,
   },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  modalTitle: {
-    color: Colors.textPrimary,
-    fontSize: 18,
-    fontWeight: '800',
-  },
-  modalTrailName: {
-    color: Colors.primary,
-    fontSize: 16,
-    fontWeight: '800',
-    marginBottom: 4,
-  },
-  modalSub: {
-    color: Colors.textMuted,
-    fontSize: 12,
-    marginBottom: 16,
-  },
-  splitBox: {
-    backgroundColor: Colors.surfaceSage,
+  handle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: Colors.border, marginBottom: 16 },
+  modalTitle: { fontSize: 22, fontWeight: '800', color: Colors.ink, letterSpacing: -0.4 },
+  modalSub: { fontSize: 14, color: Colors.muted, marginTop: 2 },
+  fieldLabel: { fontSize: 13, fontWeight: '700', color: Colors.inkSoft, marginTop: 20, marginBottom: 10 },
+
+  day: {
+    width: 64,
+    height: 64,
     borderRadius: 16,
-    padding: 14,
-    marginBottom: 16,
-  },
-  splitBoxTitle: {
-    color: Colors.textPrimary,
-    fontSize: 12,
-    fontWeight: '700',
-    marginBottom: 10,
-  },
-  splitRow: {
-    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 8,
-  },
-  splitDotGreen: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.primary,
-    marginRight: 8,
-  },
-  splitDotSky: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.sky,
-    marginRight: 8,
-  },
-  splitDotAmber: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.amber,
-    marginRight: 8,
-  },
-  splitLabel: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    flex: 1,
-  },
-  splitVal: {
-    color: Colors.textPrimary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  modalTotalRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
-    paddingHorizontal: 4,
-  },
-  modalTotalLabel: {
-    color: Colors.textPrimary,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  modalTotalVal: {
-    color: Colors.primary,
-    fontSize: 20,
-    fontWeight: '900',
-  },
-  confirmBuyBtn: {
-    borderRadius: 16,
-    overflow: 'hidden',
-  },
-  confirmBuyGradient: {
-    paddingVertical: 16,
     justifyContent: 'center',
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  dayWeek: { fontSize: 13, fontWeight: '700', color: Colors.ink },
+  dayNum: { fontSize: 11, color: Colors.muted, marginTop: 2 },
+  optActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
+  optTextActive: { color: Colors.onDark },
+  timeRow: { flexDirection: 'row', gap: 8 },
+  time: {
+    flex: 1,
+    height: 48,
+    borderRadius: 14,
     alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
   },
-  confirmBuyText: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: '800',
+  timeText: { fontSize: 14, fontWeight: '700', color: Colors.ink },
+  saveBadge: {
+    position: 'absolute',
+    top: -8,
+    right: -4,
+    backgroundColor: Colors.lemon,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 6,
   },
+  saveText: { fontSize: 10, fontWeight: '800', color: Colors.ink },
+
+  infoList: { marginTop: 16, gap: 10, padding: 14, borderRadius: 16, backgroundColor: Colors.mintPale },
+  infoLine: { flexDirection: 'row', gap: 10 },
+  infoText: { fontSize: 13, lineHeight: 18, color: Colors.inkSoft },
+  infoSource: { fontSize: 11, color: Colors.muted, marginTop: 1 },
+
+  receipt: { marginTop: 16, padding: 16, borderRadius: 16, backgroundColor: Colors.surface, gap: 10, ...Shadow.card },
+  line: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  lineLabel: { fontSize: 14, color: Colors.inkSoft, flexShrink: 1 },
+  lineVal: { fontSize: 14, color: Colors.ink, fontWeight: '600' },
+  lineBold: { fontSize: 16, fontWeight: '800', color: Colors.ink },
+  divider: { height: 1, backgroundColor: Colors.border },
+  splitBar: { flexDirection: 'row', height: 8, borderRadius: 4, overflow: 'hidden', gap: 2 },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 10 },
+  legendText: { fontSize: 12, color: Colors.inkSoft, fontWeight: '600' },
+  buyError: { marginTop: 12, color: Colors.danger, fontSize: 13, fontWeight: '600' },
+  successIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: Colors.teal, alignItems: 'center', justifyContent: 'center' },
 });

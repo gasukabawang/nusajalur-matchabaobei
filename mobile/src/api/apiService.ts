@@ -72,6 +72,10 @@ export const apiService = {
     return api.get(`/trails/${trailId}/health-support`);
   },
 
+  getTrailNearbyPlaces: async (trailId: string): Promise<import('../types').NearbyPlacesResponse> => {
+    return api.get(`/trails/${trailId}/nearby-places`);
+  },
+
   // Passes & Checkins
   purchasePass: async (payload: {
     trail_id: string;
@@ -93,6 +97,14 @@ export const apiService = {
   },
 
   // User Trips & Stats
+  updateProfile: async (payload: { full_name?: string; email?: string }): Promise<import('../types').User> => {
+    return api.patch('/users/me', payload);
+  },
+
+  changePassword: async (current_password: string, new_password: string): Promise<void> => {
+    await api.put('/users/me/password', { current_password, new_password });
+  },
+
   getMyTrips: async (): Promise<UserTripHistory> => {
     return api.get<UserTripHistory>('/users/me/trips');
   },
