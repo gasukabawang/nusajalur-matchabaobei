@@ -1,7 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
-  Text,
   FlatList,
   TouchableOpacity,
   StyleSheet,
@@ -9,200 +8,308 @@ import {
   ActivityIndicator,
   ScrollView,
   Image,
-  Dimensions,
+  ImageBackground,
 } from 'react-native';
+import { Text, TextInput } from '../components/Text';
+import { useFocusEffect } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import * as Location from 'expo-location';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
-import { Colors } from '../theme/colors';
+import { Colors, Shadow, TAB_BAR_SPACE } from '../theme/colors';
 import { apiService } from '../api/apiService';
-import { Trail } from '../types';
-import { TRAIL_IMAGES, TRAIL_TRANSLATIONS_EN } from '../theme/trailAssets';
+import { PassDetail, Trail } from '../types';
+import { fmt } from '../i18n/translations';
+import { ProgressBar } from '../components/ui';
+import { Coords, formatDistance, getCurrentCoords } from '../utils/location';
+import { formatIDR, trailImage, trailText } from '../utils/format';
 
-const { width } = Dimensions.get('window');
+type City = 'all' | 'Bandung' | 'Jakarta';
 
-interface HomeScreenProps {
-  navigation: any;
-}
+const THEMES = ['heritage', 'kuliner', 'alam', 'arsitektur', 'sejarah'];
 
-const THEME_DATA = [
-  { id: 'all', emoji: '✨', labelKey: 'allTrails' },
-  { id: 'heritage', emoji: '🏛️', labelKey: 'heritage' },
-  { id: 'kuliner', emoji: '🍜', labelKey: 'kuliner' },
-  { id: 'alam', emoji: '🌲', labelKey: 'alam' },
-  { id: 'arsitektur', emoji: '📐', labelKey: 'arsitektur' },
-  { id: 'sejarah', emoji: '⚔️', labelKey: 'sejarah' },
-] as const;
+// Icons, not photos: a map for all cities, a flower for Bandung (the "City of Flowers"),
+// skyscrapers for Jakarta.
+const CITIES: { id: City; icon: React.ComponentProps<typeof Ionicons>['name']; tint: string; color: string }[] = [
+  { id: 'all', icon: 'map', tint: Colors.mint, color: Colors.primary },
+  { id: 'Bandung', icon: 'flower', tint: Colors.sunPale, color: Colors.amber },
+  { id: 'Jakarta', icon: 'business', tint: Colors.primaryPale, color: Colors.primary },
+];
 
-const TRAIL_EMOJIS: Record<string, string> = {
-  heritage: '🏛️', kuliner: '🍜', alam: '🌲',
-  arsitektur: '📐', sejarah: '⚔️', default: '🗺️',
-};
-
-const TRAIL_COLORS: Record<string, string[]> = {
-  heritage: ['#5B9E7B', '#3D7A5F'],
-  kuliner: ['#D97706', '#C2673A'],
-  alam: ['#3D7A5F', '#2E6B4F'],
-  arsitektur: ['#2E86AB', '#1A6B8A'],
-  sejarah: ['#C2673A', '#A0522D'],
-  default: ['#5B9E7B', '#3D7A5F'],
-};
-
-export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
+export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const { user, logout } = useAuth();
   const { t, language } = useLanguage();
+  const insets = useSafeAreaInsets();
+
   const [trails, setTrails] = useState<Trail[]>([]);
-  const [selectedCity, setSelectedCity] = useState<'all' | 'Bandung' | 'Jakarta'>('all');
-  const [selectedTheme, setSelectedTheme] = useState('all');
+  const [city, setCity] = useState<City>('all');
+  const [theme, setTheme] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [coords, setCoords] = useState<Coords | null>(null);
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsError, setGpsError] = useState<string | null>(null);
+  const [activePass, setActivePass] = useState<PassDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [userCoords, setUserCoords] = useState<{ lat: number; lon: number } | null>(null);
-  const [gpsLoading, setGpsLoading] = useState(false);
-  const [apiError, setApiError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetchTrails();
-  }, [selectedCity, selectedTheme]);
-
-  const detectLocation = async () => {
-    try {
-      setGpsLoading(true);
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status === 'granted') {
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-        setUserCoords({ lat: loc.coords.latitude, lon: loc.coords.longitude });
-        fetchTrails({ lat: loc.coords.latitude, lon: loc.coords.longitude });
-      }
-    } catch {
-      // proceed without location
-    } finally {
-      setGpsLoading(false);
+  const handleAuthError = async (err: any) => {
+    if (err?.code === 'INVALID_TOKEN' || err?.code === 'USER_NOT_FOUND' || err?.status === 401) {
+      await logout();
+      return true;
     }
+    return false;
   };
 
-  const fetchTrails = async (coords?: { lat: number; lon: number }) => {
+  const loadTrails = useCallback(async () => {
     try {
-      setApiError(null);
-      const activeCoords = coords || userCoords;
+      setError(null);
       const res = await apiService.getTrails({
-        city: selectedCity === 'all' ? undefined : selectedCity,
-        theme: selectedTheme === 'all' ? undefined : selectedTheme,
-        lat: activeCoords?.lat,
-        lon: activeCoords?.lon,
+        city: city === 'all' ? undefined : city,
+        theme: theme ?? undefined,
+        lat: coords?.lat,
+        lon: coords?.lon,
       });
       setTrails(res.trails);
     } catch (err: any) {
-      console.log('Error fetching trails:', err);
-      // Auto-logout if token is expired/invalid
-      if (err?.code === 'INVALID_TOKEN' || err?.code === 'USER_NOT_FOUND' || err?.status === 401) {
-        await logout();
-        return;
-      }
-      setApiError(err?.message || 'Tidak dapat terhubung ke server. Periksa koneksi atau ganti server di Profil.');
+      if (!(await handleAuthError(err))) setError(err?.message || t.home.loadError);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
+  }, [city, theme, coords]);
+
+  useEffect(() => {
+    loadTrails();
+  }, [loadTrails]);
+
+  // The "continue" card reflects the latest check-ins, so refresh it whenever the tab regains focus.
+  useFocusEffect(
+    useCallback(() => {
+      apiService
+        .getMyTrips()
+        .then((res) => {
+          const next = res.passes.find((p) => p.status === 'ACTIVE' && p.checked_in_count < p.total_waypoints);
+          setActivePass(next ?? null);
+        })
+        .catch(() => setActivePass(null));
+    }, []),
+  );
+
+  const toggleNearby = async () => {
+    if (coords) {
+      setCoords(null);
+      return;
+    }
+    setGpsLoading(true);
+    setGpsError(null);
+    const res = await getCurrentCoords();
+    setGpsLoading(false);
+    if (res.ok) setCoords(res.coords);
+    else setGpsError(t.checkin.gps[res.reason]);
   };
 
-  const onRefresh = () => {
-    setRefreshing(true);
-    fetchTrails();
-  };
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return trails;
+    return trails.filter((tr) => {
+      const { title, description } = trailText(tr, language);
+      return `${title} ${description} ${tr.city} ${tr.title}`.toLowerCase().includes(q);
+    });
+  }, [trails, query, language]);
 
-  const formatPrice = (price: number) => {
-    if (price === 0) return t.home.free;
-    return t.common.idr + ' ' + price.toLocaleString('id-ID');
-  };
+  const firstName = user?.full_name?.split(' ')[0] || '';
 
-  const getThemeLabel = (labelKey: string): string => {
-    const map: Record<string, string> = {
-      allTrails: t.home.allTrails,
-      heritage: t.home.heritage,
-      kuliner: t.home.kuliner,
-      alam: t.home.alam,
-      arsitektur: t.home.arsitektur,
-      sejarah: t.home.sejarah,
-    };
-    return map[labelKey] || labelKey;
-  };
-
-  const renderTrailCard = ({ item, index }: { item: Trail; index: number }) => {
-    const themeEmoji = TRAIL_EMOJIS[item.theme] || TRAIL_EMOJIS.default;
-    const themeColors = TRAIL_COLORS[item.theme] || TRAIL_COLORS.default;
-    const imageUrl = TRAIL_IMAGES[item.id] || 'https://images.unsplash.com/photo-1596402184320-417e7178b2cd?w=800';
-
-    // Localized title & description if English is selected
-    const isEn = language === 'en';
-    const localized = isEn && TRAIL_TRANSLATIONS_EN[item.id] ? TRAIL_TRANSLATIONS_EN[item.id] : null;
-    const displayTitle = localized ? localized.title : item.title;
-    const displayDesc = localized ? localized.description : item.description;
-
-    return (
-      <TouchableOpacity
-        style={styles.card}
-        onPress={() => navigation.navigate('TrailDetail', { trailId: item.id })}
-        activeOpacity={0.92}
+  const header = (
+    <View>
+      {/* Hero */}
+      <ImageBackground
+        source={{ uri: trailImage(city === 'Jakarta' ? 'trail-jkt-kotatua-sundakelapa' : 'trail-braga-heritage', 'hero') }}
+        style={[styles.hero, { paddingTop: insets.top + 14 }]}
       >
-        {/* Card Top — High-Resolution Photo Banner with Gradient Overlay */}
-        <View style={styles.imageBannerWrapper}>
-          <Image source={{ uri: imageUrl }} style={styles.cardImage} resizeMode="cover" />
-          <LinearGradient
-            colors={['rgba(26,46,34,0.15)', 'rgba(26,46,34,0.85)']}
-            style={styles.imageOverlay}
-          />
-
-          <View style={styles.bannerContent}>
-            <View style={styles.bannerLeft}>
-              <View style={styles.themeEmojiBox}>
-                <Text style={styles.themeEmoji}>{themeEmoji}</Text>
-              </View>
-              <View style={styles.themePill}>
-                <Text style={styles.themePillText}>{item.theme.toUpperCase()}</Text>
-              </View>
-              <View style={[styles.cityBadge, item.city === 'Jakarta' ? styles.cityBadgeJkt : styles.cityBadgeBdg]}>
-                <Text style={styles.cityBadgeText}>{item.city}</Text>
-              </View>
-            </View>
-            {item.distance_from_user_km !== null && item.distance_from_user_km !== undefined && (
-              <View style={styles.distancePill}>
-                <Ionicons name="navigate" size={11} color="#fff" />
-                <Text style={styles.distancePillText}>{item.distance_from_user_km} km</Text>
-              </View>
-            )}
+        <LinearGradient
+          colors={['rgba(0,35,43,0.55)', 'rgba(0,35,43,0.2)', Colors.background]}
+          locations={[0, 0.6, 1]}
+          style={StyleSheet.absoluteFill}
+        />
+        <View style={styles.topRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.hello}>{fmt(t.home.hello, { name: firstName })}</Text>
+            <Text style={styles.headline}>{t.home.headline}</Text>
           </View>
+          <TouchableOpacity
+            style={styles.avatar}
+            onPress={() => navigation.navigate('ProfileTab')}
+            accessibilityRole="button"
+            accessibilityLabel={t.tabs.profile}
+          >
+            <Text style={styles.avatarText}>{(firstName[0] || 'N').toUpperCase()}</Text>
+          </TouchableOpacity>
         </View>
 
-        {/* Card Body */}
-        <View style={styles.cardBody}>
-          <Text style={styles.cardTitle} numberOfLines={1}>{displayTitle}</Text>
-          <View style={styles.locationRow}>
-            <Ionicons name="location-sharp" size={12} color={item.city === 'Jakarta' ? Colors.sky : Colors.primary} />
-            <Text style={styles.locationText}>
-              {item.city === 'Jakarta' ? t.home.jakarta : t.home.bandung}
-            </Text>
-          </View>
-          <Text style={styles.cardDesc} numberOfLines={2}>{displayDesc}</Text>
+        <View style={styles.search}>
+          <Ionicons name="search" size={18} color={Colors.muted} />
+          <TextInput
+            style={styles.searchInput}
+            placeholder={t.home.search}
+            placeholderTextColor={Colors.muted}
+            value={query}
+            onChangeText={setQuery}
+            returnKeyType="search"
+          />
+          {query ? (
+            <TouchableOpacity onPress={() => setQuery('')} hitSlop={10}>
+              <Ionicons name="close-circle" size={18} color={Colors.muted} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      </ImageBackground>
 
-          {/* Metrics row */}
-          <View style={styles.metricsRow}>
-            <MetricChip icon="walk-outline" value={`${item.distance_km} ${t.home.distance}`} color={Colors.primary} />
-            <MetricChip icon="time-outline" value={`${item.est_duration_min} ${t.home.duration}`} color={Colors.sky} />
-            <MetricChip icon="flame-outline" value={`${item.est_kcal} ${t.home.kcal}`} color={Colors.amber} />
-          </View>
-
-          {/* Footer */}
-          <View style={styles.cardFooter}>
-            <View style={styles.curatorRow}>
-              <View style={styles.curatorDot} />
-              <Text style={styles.curatorName} numberOfLines={1}>
-                {t.home.curatedBy}: {item.curator?.name || '-'}
+      <View style={styles.inner}>
+        {/* Continue the active pass, otherwise offer nearby sorting */}
+        {activePass ? (
+          <TouchableOpacity
+            style={styles.continueCard}
+            activeOpacity={0.9}
+            onPress={() => navigation.navigate('Checkin', { passId: activePass.id, trailId: activePass.trail_id })}
+          >
+            <Image source={{ uri: trailImage(activePass.trail_id) }} style={styles.continueImg} />
+            <View style={{ flex: 1, gap: 6 }}>
+              <Text style={styles.continueLabel}>{t.home.continueTitle}</Text>
+              <Text style={styles.continueTitle} numberOfLines={2}>
+                {trailText({ id: activePass.trail_id, title: activePass.trail_title }, language).title}
               </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <ProgressBar pct={activePass.completion_percentage} color={Colors.lemon} track="rgba(255,255,255,0.25)" />
+                </View>
+                <Text style={styles.continueMeta}>
+                  {fmt(t.passes.progress, { a: activePass.checked_in_count, b: activePass.total_waypoints })}
+                </Text>
+              </View>
             </View>
-            <View style={styles.priceBox}>
-              <Text style={styles.priceText}>{formatPrice(item.price_idr)}</Text>
+          </TouchableOpacity>
+        ) : null}
+
+        {coords ? (
+          <View style={styles.nearbyOn}>
+            <Ionicons name="navigate" size={15} color={Colors.teal} />
+            <Text style={styles.nearbyOnText}>{t.home.nearbyOn}</Text>
+            <TouchableOpacity onPress={() => setCoords(null)} hitSlop={8}>
+              <Text style={styles.nearbyOff}>{t.home.turnOff}</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={styles.nearbyCard}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.nearbyTitle}>{t.home.nearbyTitle}</Text>
+              <Text style={styles.nearbySub}>{gpsError || t.home.nearbySub}</Text>
+              <TouchableOpacity
+                style={styles.nearbyBtn}
+                onPress={toggleNearby}
+                disabled={gpsLoading}
+                accessibilityRole="button"
+                accessibilityLabel="GPS"
+              >
+                {gpsLoading ? (
+                  <ActivityIndicator color="#fff" size="small" />
+                ) : (
+                  <>
+                    <Ionicons name="location" size={14} color="#fff" />
+                    <Text style={styles.nearbyBtnText}>{t.home.nearbyCta}</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+            <View style={styles.nearbyArt}>
+              <View style={styles.nearbyRing2} />
+              <View style={styles.nearbyRing1} />
+              <View style={styles.nearbyPin}>
+                <Ionicons name="location" size={22} color="#fff" />
+              </View>
+            </View>
+          </View>
+        )}
+
+        {/* Cities */}
+        <Text style={styles.sectionTitle}>{t.home.cityTitle}</Text>
+        <View style={styles.cities}>
+          {CITIES.map((c) => {
+            const active = city === c.id;
+            return (
+              <TouchableOpacity
+                key={c.id}
+                style={styles.city}
+                onPress={() => setCity(c.id)}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+              >
+                <View style={[styles.cityRing, active && styles.cityRingOn]}>
+                  <View style={[styles.cityIcon, { backgroundColor: active ? Colors.primary : c.tint }]}>
+                    <Ionicons name={c.icon} size={26} color={active ? '#fff' : c.color} />
+                  </View>
+                </View>
+                <Text style={[styles.cityText, active && styles.cityTextOn]}>{c.id === 'all' ? t.home.cityAll : c.id}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {/* Themes */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} style={styles.chipsScroll}>
+          {[null, ...THEMES].map((th) => {
+            const active = theme === th;
+            return (
+              <TouchableOpacity
+                key={th ?? 'all'}
+                onPress={() => setTheme(th === theme ? null : th)}
+                style={[styles.chip, active && styles.chipOn]}
+                activeOpacity={0.85}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextOn]}>
+                  {th ? t.home.themes[th] : t.home.themeAll}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        <View style={styles.sectionRow}>
+          <Text style={[styles.sectionTitle, { marginTop: 0, marginBottom: 0 }]}>{t.home.section}</Text>
+          {!loading && <Text style={styles.sectionAside}>{fmt(t.home.count, { n: visible.length })}</Text>}
+        </View>
+      </View>
+    </View>
+  );
+
+  const renderCard = ({ item }: { item: Trail }) => {
+    const { title } = trailText(item, language);
+    const near = item.distance_from_user_km;
+    return (
+      <TouchableOpacity
+        activeOpacity={0.92}
+        onPress={() => navigation.navigate('TrailDetail', { trailId: item.id })}
+        style={styles.card}
+      >
+        <View>
+          <Image source={{ uri: trailImage(item.id) }} style={styles.cardImg} />
+          <View style={styles.themeTag}>
+            <Text style={styles.themeTagText}>{t.home.themes[item.theme] ?? item.theme}</Text>
+          </View>
+        </View>
+        <View style={styles.cardBody}>
+          <Text style={styles.cardTitle} numberOfLines={2}>{title}</Text>
+          <View style={styles.metaRow}>
+            <Meta icon="location-outline" text={near != null ? fmt(t.home.fromYou, { d: formatDistance(near * 1000) }) : item.city} />
+            <Meta icon="time-outline" text={`${item.est_duration_min} ${t.common.min}`} />
+            <Meta icon="walk-outline" text={`${item.distance_km} km`} />
+          </View>
+          <View style={styles.cardFoot}>
+            <Text style={styles.price}>{item.price_idr === 0 ? t.home.free : formatIDR(item.price_idr)}</Text>
+            <View style={styles.goBtn}>
+              <Ionicons name="arrow-forward" size={16} color="#fff" />
             </View>
           </View>
         </View>
@@ -210,400 +317,202 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
     );
   };
 
-  const firstName = user?.full_name?.split(' ')[0] || 'Teman';
-
   return (
     <View style={styles.container}>
-      {/* Header */}
-      <LinearGradient colors={[Colors.background, Colors.backgroundAlt]} style={styles.header}>
-        <View style={styles.headerTop}>
-          <View style={styles.headerLeft}>
-            <View style={styles.avatarBox}>
-              <Text style={styles.avatarEmoji}>🧭</Text>
-            </View>
-            <View>
-              <Text style={styles.greetText}>{t.home.greeting}, {firstName} 👋</Text>
-              <Text style={styles.locationLabel}>
-                <Ionicons name="location" size={12} color={Colors.primaryMid} />{' '}
-                {selectedCity === 'Jakarta' ? t.home.jakarta : selectedCity === 'Bandung' ? t.home.bandung : 'Bandung & Jakarta'}
-              </Text>
-            </View>
-          </View>
-
-          <TouchableOpacity
-            style={[styles.gpsBtn, userCoords && styles.gpsBtnActive]}
-            onPress={detectLocation}
-            disabled={gpsLoading}
-          >
-            {gpsLoading ? (
-              <ActivityIndicator size="small" color={Colors.primary} />
-            ) : (
-              <>
-                <Ionicons
-                  name={userCoords ? 'location' : 'location-outline'}
-                  size={16}
-                  color={userCoords ? Colors.primary : Colors.textMuted}
-                />
-                <Text style={[styles.gpsBtnText, userCoords && styles.gpsBtnTextActive]}>
-                  {userCoords ? t.home.locationOn : t.home.locationOff}
-                </Text>
-              </>
-            )}
-          </TouchableOpacity>
-        </View>
-
-        <Text style={styles.subtitle} numberOfLines={2}>
-          {t.home.subtitle}
-        </Text>
-
-        {/* City Filter Pills (Manual Selector) */}
-        <View style={styles.cityFilterRow}>
-          {[
-            { id: 'all' as const, label: t.home.cityAll, icon: 'globe-outline' },
-            { id: 'Bandung' as const, label: 'Bandung', icon: 'trail-sign-outline' },
-            { id: 'Jakarta' as const, label: 'Jakarta', icon: 'business-outline' },
-          ].map((city) => {
-            const isCityActive = selectedCity === city.id;
-            return (
+      <FlatList
+        data={loading || error ? [] : visible}
+        keyExtractor={(item) => item.id}
+        renderItem={renderCard}
+        ListHeaderComponent={header}
+        contentContainerStyle={styles.list}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              loadTrails();
+            }}
+            tintColor={Colors.primary}
+          />
+        }
+        ListEmptyComponent={
+          loading ? (
+            <ActivityIndicator color={Colors.primary} style={{ marginTop: 40 }} />
+          ) : error ? (
+            <View style={styles.empty}>
+              <Ionicons name="cloud-offline-outline" size={40} color={Colors.muted} />
+              <Text style={styles.emptyTitle}>{t.home.loadError}</Text>
+              <Text style={styles.emptySub}>{error}</Text>
               <TouchableOpacity
-                key={city.id}
-                style={[styles.cityChip, isCityActive && styles.cityChipActive]}
-                onPress={() => setSelectedCity(city.id)}
-                activeOpacity={0.85}
+                style={styles.retry}
+                onPress={() => {
+                  setLoading(true);
+                  loadTrails();
+                }}
               >
-                <Ionicons
-                  name={city.icon as any}
-                  size={14}
-                  color={isCityActive ? '#fff' : Colors.textSecondary}
-                />
-                <Text style={[styles.cityChipText, isCityActive && styles.cityChipTextActive]}>
-                  {city.label}
-                </Text>
+                <Text style={styles.retryText}>{t.common.retry}</Text>
               </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        {/* Theme Filter Chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
-        >
-          {THEME_DATA.map((theme) => {
-            const isActive = selectedTheme === theme.id;
-            return (
-              <TouchableOpacity
-                key={theme.id}
-                style={[styles.chip, isActive && styles.chipActive]}
-                onPress={() => setSelectedTheme(theme.id)}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.chipEmoji}>{theme.emoji}</Text>
-                <Text style={[styles.chipText, isActive && styles.chipTextActive]}>
-                  {getThemeLabel(theme.labelKey)}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-      </LinearGradient>
-
-      {/* Trails Count */}
-      {!loading && (
-        <View style={styles.countRow}>
-          <Text style={styles.countText}>
-            {trails.length} {t.home.trailsFound}
-          </Text>
-          {userCoords && (
-            <View style={styles.nearbyBadge}>
-              <Ionicons name="navigate" size={11} color={Colors.primary} />
-              <Text style={styles.nearbyText}>{t.home.nearbyLabel}</Text>
             </View>
-          )}
-        </View>
-      )}
-
-      {/* Trail List */}
-      {loading ? (
-        <View style={styles.loadingBox}>
-          <View style={styles.loadingIcon}>
-            <Text style={{ fontSize: 32 }}>🗺️</Text>
-          </View>
-          <ActivityIndicator size="large" color={Colors.primary} style={{ marginBottom: 12 }} />
-          <Text style={styles.loadingText}>{t.home.loadingTrails}</Text>
-        </View>
-      ) : apiError ? (
-        <View style={styles.errorBox}>
-          <Text style={styles.errorEmoji}>📡</Text>
-          <Text style={styles.errorTitle}>{t.home.errorLoading}</Text>
-          <Text style={styles.errorMsg}>{apiError}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={() => { setLoading(true); fetchTrails(); }}>
-            <Text style={styles.retryText}>{t.home.retryBtn}</Text>
-          </TouchableOpacity>
-        </View>
-      ) : (
-        <FlatList
-          data={trails}
-          keyExtractor={(item) => item.id}
-          renderItem={renderTrailCard}
-          contentContainerStyle={styles.listContent}
-          showsVerticalScrollIndicator={false}
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} colors={[Colors.primary]} />
-          }
-          ListEmptyComponent={
-            <View style={styles.emptyBox}>
-              <Text style={styles.emptyEmoji}>🌿</Text>
-              <Text style={styles.emptyTitle}>{t.home.noTrails}</Text>
-              <Text style={styles.emptySub}>{t.home.noTrailsSub}</Text>
+          ) : (
+            <View style={styles.empty}>
+              <Ionicons name="map-outline" size={40} color={Colors.muted} />
+              <Text style={styles.emptyTitle}>{t.home.empty}</Text>
+              <Text style={styles.emptySub}>{t.home.emptySub}</Text>
             </View>
-          }
-        />
-      )}
+          )
+        }
+      />
     </View>
   );
 };
 
-// Small metric chip component
-const MetricChip = ({ icon, value, color }: { icon: any; value: string; color: string }) => (
-  <View style={[metricStyles.chip, { borderColor: color + '30', backgroundColor: color + '10' }]}>
-    <Ionicons name={icon} size={12} color={color} />
-    <Text style={[metricStyles.text, { color }]}>{value}</Text>
+const Meta = ({ icon, text }: { icon: any; text: string }) => (
+  <View style={styles.meta}>
+    <Ionicons name={icon} size={13} color={Colors.muted} />
+    <Text style={styles.metaText}>{text}</Text>
   </View>
 );
-const metricStyles = StyleSheet.create({
-  chip: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: 8, paddingVertical: 4,
-    borderRadius: 8, borderWidth: 1,
-    marginRight: 6,
-  },
-  text: { fontSize: 11, fontWeight: '600' },
-});
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
+  list: { paddingBottom: TAB_BAR_SPACE, gap: 14 },
 
-  // Header
-  header: {
-    paddingTop: 52,
-    paddingHorizontal: 20,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  headerTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 10,
-  },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatarBox: {
-    width: 42, height: 42, borderRadius: 21,
-    backgroundColor: Colors.primaryPale,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  avatarEmoji: { fontSize: 22 },
-  greetText: { fontSize: 16, fontWeight: '800', color: Colors.textPrimary },
-  locationLabel: { fontSize: 12, color: Colors.textMuted, marginTop: 1 },
-
-  gpsBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 5,
-    paddingHorizontal: 12, paddingVertical: 7,
-    borderRadius: 20, borderWidth: 1.5,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
-  },
-  gpsBtnActive: { borderColor: Colors.primaryPale, backgroundColor: Colors.primaryXPale },
-  gpsBtnText: { fontSize: 11, fontWeight: '600', color: Colors.textMuted },
-  gpsBtnTextActive: { color: Colors.primary },
-
-  subtitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: Colors.textPrimary,
-    lineHeight: 25,
-    marginBottom: 12,
-  },
-
-  // City selector pills
-  cityFilterRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 10,
-  },
-  cityChip: {
-    flex: 1,
-    flexDirection: 'row',
+  hero: { paddingHorizontal: 20, paddingBottom: 22 },
+  topRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  hello: { fontSize: 30, lineHeight: 36, fontWeight: '800', color: '#fff', letterSpacing: -0.8 },
+  headline: { fontSize: 16, lineHeight: 22, fontWeight: '500', color: 'rgba(255,255,255,0.92)', marginTop: 4 },
+  avatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: Colors.lemon,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 8,
-    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: '#fff',
+  },
+  avatarText: { color: Colors.ink, fontSize: 17, fontWeight: '800' },
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    height: 50,
+    marginTop: 70,
+    paddingHorizontal: 16,
+    borderRadius: 25,
     backgroundColor: Colors.surface,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
+    ...Shadow.card,
   },
-  cityChipActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  cityChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-  },
-  cityChipTextActive: {
-    color: '#fff',
-  },
+  searchInput: { flex: 1, height: '100%', fontSize: 15, color: Colors.ink },
 
-  // Theme chips
-  filterRow: { paddingBottom: 4, gap: 8, paddingRight: 20 },
-  chip: {
-    flexDirection: 'row', alignItems: 'center', gap: 5,
-    paddingHorizontal: 14, paddingVertical: 8,
-    borderRadius: 20, borderWidth: 1.5,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
-  },
-  chipActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  chipEmoji: { fontSize: 14 },
-  chipText: { fontSize: 13, fontWeight: '600', color: Colors.textSecondary },
-  chipTextActive: { color: '#fff' },
+  inner: { paddingHorizontal: 20 },
 
-  // Count bar
-  countRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 20, paddingVertical: 10,
-  },
-  countText: { fontSize: 13, fontWeight: '600', color: Colors.textMuted },
-  nearbyBadge: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    backgroundColor: Colors.primaryXPale, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12,
-  },
-  nearbyText: { fontSize: 11, fontWeight: '600', color: Colors.primary },
-
-  // List
-  listContent: { paddingHorizontal: 20, paddingBottom: 100, gap: 16 },
-
-  // Card
-  card: {
-    backgroundColor: Colors.surface,
+  continueCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    padding: 12,
+    marginBottom: 12,
     borderRadius: 22,
+    backgroundColor: Colors.primary,
+  },
+  continueImg: { width: 72, height: 72, borderRadius: 16 },
+  continueLabel: { fontSize: 12, fontWeight: '700', color: Colors.lemon },
+  continueTitle: { fontSize: 15, lineHeight: 20, fontWeight: '700', color: '#fff' },
+  continueMeta: { fontSize: 12, color: 'rgba(255,255,255,0.85)', fontWeight: '600' },
+
+  nearbyCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 18,
+    borderRadius: 22,
+    backgroundColor: Colors.mint,
     overflow: 'hidden',
-    shadowColor: Colors.cardShadow,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 1,
-    shadowRadius: 12,
-    elevation: 4,
   },
-  imageBannerWrapper: {
-    height: 145,
-    width: '100%',
-    position: 'relative',
+  nearbyTitle: { fontSize: 17, fontWeight: '800', color: Colors.ink },
+  nearbySub: { fontSize: 13, lineHeight: 18, color: Colors.inkSoft, marginTop: 4, maxWidth: 210 },
+  nearbyBtn: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 36,
+    minWidth: 120,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    borderRadius: 18,
+    backgroundColor: Colors.primary,
+    marginTop: 12,
+  },
+  nearbyBtnText: { fontSize: 13, fontWeight: '700', color: '#fff' },
+  nearbyArt: { width: 84, height: 84, alignItems: 'center', justifyContent: 'center' },
+  nearbyRing2: { position: 'absolute', width: 84, height: 84, borderRadius: 42, backgroundColor: 'rgba(255,255,255,0.35)' },
+  nearbyRing1: { position: 'absolute', width: 60, height: 60, borderRadius: 30, backgroundColor: 'rgba(255,255,255,0.55)' },
+  nearbyPin: { width: 40, height: 40, borderRadius: 20, backgroundColor: Colors.teal, alignItems: 'center', justifyContent: 'center' },
+  nearbyOn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: Colors.tealPale,
+  },
+  nearbyOnText: { flex: 1, fontSize: 13, color: Colors.primary, fontWeight: '600' },
+  nearbyOff: { fontSize: 13, color: Colors.teal, fontWeight: '700' },
+
+  sectionTitle: { fontSize: 18, fontWeight: '800', color: Colors.ink, marginTop: 24, marginBottom: 14, letterSpacing: -0.3 },
+  sectionRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 24, marginBottom: 2 },
+  sectionAside: { fontSize: 13, color: Colors.muted, fontWeight: '600' },
+
+  cities: { flexDirection: 'row', gap: 18 },
+  city: { alignItems: 'center', gap: 6 },
+  cityRing: { padding: 3, borderRadius: 38, borderWidth: 2, borderColor: 'transparent' },
+  cityRingOn: { borderColor: Colors.teal },
+  cityIcon: { width: 62, height: 62, borderRadius: 31, alignItems: 'center', justifyContent: 'center' },
+  cityText: { fontSize: 13, fontWeight: '600', color: Colors.inkSoft },
+  cityTextOn: { color: Colors.primary, fontWeight: '700' },
+
+  chipsScroll: { marginTop: 18, marginHorizontal: -20 },
+  chips: { gap: 8, paddingHorizontal: 20 },
+  chip: { height: 36, paddingHorizontal: 16, borderRadius: 18, justifyContent: 'center', backgroundColor: Colors.surfaceAlt },
+  chipOn: { backgroundColor: Colors.primary },
+  chipText: { fontSize: 13, fontWeight: '600', color: Colors.inkSoft },
+  chipTextOn: { color: Colors.onDark },
+
+  card: {
+    marginHorizontal: 20,
+    borderRadius: 22,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
     overflow: 'hidden',
   },
-  cardImage: {
-    width: '100%',
-    height: '100%',
-  },
-  imageOverlay: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    bottom: 0,
-  },
-  bannerContent: {
+  cardImg: { width: '100%', height: 170, backgroundColor: Colors.mint },
+  themeTag: {
     position: 'absolute',
     top: 12,
-    left: 14,
-    right: 14,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    left: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: Colors.lemon,
   },
-  bannerLeft: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  themeEmojiBox: {
-    width: 32, height: 32, borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.3)',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  themeEmoji: { fontSize: 16 },
-  themePill: {
-    backgroundColor: 'rgba(255,255,255,0.25)',
-    paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8,
-  },
-  themePillText: { color: '#fff', fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
-  cityBadge: {
-    paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8,
-  },
-  cityBadgeBdg: { backgroundColor: 'rgba(61, 122, 95, 0.85)' },
-  cityBadgeJkt: { backgroundColor: 'rgba(46, 134, 171, 0.85)' },
-  cityBadgeText: { color: '#fff', fontSize: 10, fontWeight: '800' },
-  distancePill: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8,
-  },
-  distancePillText: { color: '#fff', fontSize: 11, fontWeight: '700' },
-
-  // Card body
+  themeTagText: { fontSize: 12, fontWeight: '700', color: Colors.ink },
   cardBody: { padding: 14 },
-  cardTitle: {
-    fontSize: 16, fontWeight: '800', color: Colors.textPrimary, marginBottom: 2,
-  },
-  locationRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginBottom: 6 },
-  locationText: { fontSize: 11, color: Colors.textMuted },
-  cardDesc: { fontSize: 13, color: Colors.textSecondary, lineHeight: 18, marginBottom: 10 },
+  cardTitle: { fontSize: 16, lineHeight: 21, fontWeight: '700', color: Colors.ink },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8 },
+  meta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  metaText: { color: Colors.muted, fontSize: 12, fontWeight: '500' },
+  cardFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 },
+  price: { fontSize: 16, fontWeight: '800', color: Colors.primary },
+  goBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: Colors.teal, alignItems: 'center', justifyContent: 'center' },
 
-  metricsRow: { flexDirection: 'row', marginBottom: 12 },
-
-  cardFooter: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingTop: 10, borderTopWidth: 1, borderTopColor: Colors.borderLight,
-  },
-  curatorRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 },
-  curatorDot: {
-    width: 8, height: 8, borderRadius: 4,
-    backgroundColor: Colors.primaryLight,
-  },
-  curatorName: { fontSize: 12, color: Colors.textMuted, flex: 1 },
-  priceBox: {
-    backgroundColor: Colors.primaryXPale,
-    paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10,
-  },
-  priceText: { fontSize: 13, fontWeight: '800', color: Colors.primary },
-
-  // Loading
-  loadingBox: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
-  loadingIcon: {
-    width: 72, height: 72, borderRadius: 36,
-    backgroundColor: Colors.primaryXPale,
-    alignItems: 'center', justifyContent: 'center',
-    marginBottom: 4,
-  },
-  loadingText: { fontSize: 14, color: Colors.textMuted, fontWeight: '600' },
-
-  // Empty
-  emptyBox: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 60, gap: 8 },
-  emptyEmoji: { fontSize: 48 },
-  emptyTitle: { fontSize: 16, fontWeight: '700', color: Colors.textPrimary },
-  emptySub: { fontSize: 13, color: Colors.textMuted, textAlign: 'center', paddingHorizontal: 32 },
-
-  // Error
-  errorBox: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 60, gap: 12, paddingHorizontal: 32 },
-  errorEmoji: { fontSize: 48 },
-  errorTitle: { fontSize: 18, fontWeight: '800', color: Colors.error },
-  errorMsg: { fontSize: 13, color: Colors.textMuted, textAlign: 'center', lineHeight: 20 },
-  retryBtn: {
-    marginTop: 4, paddingHorizontal: 24, paddingVertical: 12,
-    backgroundColor: Colors.primary, borderRadius: 14,
-  },
-  retryText: { color: '#fff', fontWeight: '800', fontSize: 14 },
+  empty: { alignItems: 'center', paddingTop: 40, gap: 8, paddingHorizontal: 40 },
+  emptyTitle: { fontSize: 17, fontWeight: '700', color: Colors.ink },
+  emptySub: { fontSize: 14, color: Colors.muted, textAlign: 'center', lineHeight: 20 },
+  retry: { marginTop: 8, paddingHorizontal: 24, height: 44, borderRadius: 22, backgroundColor: Colors.primary, justifyContent: 'center' },
+  retryText: { color: '#fff', fontWeight: '700' },
 });
