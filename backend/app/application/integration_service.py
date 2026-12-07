@@ -14,6 +14,8 @@ from app.domain.schemas.integration import (
     CulturalStoryItem,
     HazardAlertItem,
     HealthSupportResponse,
+    NearbyPlaceItem,
+    NearbyPlacesResponse,
     PharmacyStockInfo,
     PharmacySupportItem,
 )
@@ -31,6 +33,11 @@ TTL_EVENTS = 3600  # 1 hour
 TTL_STORIES = 86400  # 24 hours
 TTL_PHARMACY = 600  # 10 minutes
 TTL_HAZARD = 300  # 5 minutes
+TTL_PLACES = 21600  # 6 hours (Kel 1 catalogue changes rarely)
+
+PLACE_RADIUS_M = 2500  # how far from the route a place may be
+PLACE_SAME_AS_STOP_M = 150  # closer than this = it is one of our own stops
+_DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
 def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -112,23 +119,22 @@ class IntegrationService:
         if hit and not is_stale:
             return RainRiskInfo(**cached, source="cache")
 
-        headers = {}
-        if settings.KEL1_API_KEY:
-            headers["X-API-Key"] = settings.KEL1_API_KEY
-
+        # Public forecast straight from Open-Meteo (no partner needed for weather).
         data, status = _fetch_json(
-            f"{settings.KEL1_BASE_URL.rstrip('/')}/api/weather",
-            params={"lat": lat, "lon": lon, "date": target_date_str},
-            headers=headers,
+            settings.WEATHER_BASE_URL,
+            params={
+                "latitude": lat,
+                "longitude": lon,
+                "daily": "precipitation_probability_max",
+                "timezone": "Asia/Jakarta",
+                "start_date": target_date_str,
+                "end_date": target_date_str,
+            },
         )
 
-        if data and isinstance(data, dict):
-            prob = int(
-                data.get("precipitation_probability")
-                or data.get("rain_probability")
-                or data.get("probability")
-                or 0
-            )
+        values = (data or {}).get("daily", {}).get("precipitation_probability_max") if isinstance(data, dict) else None
+        if values and values[0] is not None:
+            prob = int(values[0])
             level = "high" if prob >= 70 else ("medium" if prob >= 40 else "low")
             payload = {"probability": prob, "level": level}
             _cache_set(cache_key, payload, TTL_WEATHER)
@@ -171,7 +177,7 @@ class IntegrationService:
                 headers=headers,
             )
             if data is not None:
-                events_list = data if isinstance(data, list) else data.get("events", data.get("data", []))
+                events_list = data if isinstance(data, list) else data.get("items", data.get("events", data.get("data", [])))
                 if isinstance(events_list, list):
                     _cache_set(cache_key, events_list, TTL_EVENTS)
                     source = "live"
@@ -236,7 +242,7 @@ class IntegrationService:
                 headers=headers,
             )
             if data is not None:
-                parsed = data if isinstance(data, list) else data.get("events", data.get("data", []))
+                parsed = data if isinstance(data, list) else data.get("items", data.get("events", data.get("data", [])))
                 if isinstance(parsed, list):
                     events_raw = parsed
                     _cache_set(events_key, events_raw, TTL_EVENTS)
@@ -263,10 +269,10 @@ class IntegrationService:
                 headers=headers,
             )
             if data is not None:
-                parsed = data if isinstance(data, list) else data.get("stories", data.get("data", []))
+                parsed = data if isinstance(data, list) else data.get("items", data.get("stories", data.get("data", [])))
                 if isinstance(parsed, list):
                     stories_raw = parsed
-                    _cache_set(stories_key, stories_raw, TTL_STORIES)
+                    _cache_set(stories_key, stories_raw, TTL_STORIES if parsed else TTL_HAZARD)
                     st_source = "live"
             elif st_hit and st_cached is not None:
                 stories_raw = st_cached
@@ -280,7 +286,14 @@ class IntegrationService:
                 start_date=e.get("start_date") or e.get("date"),
                 setting=e.get("setting"),
                 expected_attendance=e.get("expected_attendance"),
-                location_name=e.get("location_name") or e.get("location"),
+                location_name=e.get("location_name")
+                or e.get("location_text")
+                or (e.get("location") if isinstance(e.get("location"), str) else None),
+                end_date=e.get("end_date"),
+                description=e.get("description"),
+                lat=(e.get("location") or {}).get("lat") if isinstance(e.get("location"), dict) else e.get("lat"),
+                lon=(e.get("location") or {}).get("lon") if isinstance(e.get("location"), dict) else e.get("lon"),
+                source_url=e.get("source_url"),
             )
             for e in events_raw[:5]
         ]
@@ -291,7 +304,10 @@ class IntegrationService:
                 title=str(s.get("title") or "Kisah Budaya"),
                 type=s.get("type") or s.get("category"),
                 summary=s.get("summary") or s.get("excerpt"),
-                content=s.get("content"),
+                content=s.get("content") or s.get("body"),
+                author=s.get("author_display"),
+                lat=(s.get("location") or {}).get("lat") if isinstance(s.get("location"), dict) else s.get("lat"),
+                lon=(s.get("location") or {}).get("lon") if isinstance(s.get("location"), dict) else s.get("lon"),
             )
             for s in stories_raw[:5]
         ]
@@ -358,6 +374,8 @@ class IntegrationService:
                         severity=str(a.get("severity") or "medium"),
                         description=a.get("description") or a.get("message"),
                         district_code=a_district,
+                        lat=float(a_lat) if a_lat is not None else None,
+                        lon=float(a_lon) if a_lon is not None else None,
                     )
                 )
 
@@ -475,3 +493,73 @@ class IntegrationService:
             source=overall_source,
             stale=f_is_stale or h_stale,
         )
+
+    # ------------------------------------------------------------------
+    # Kel 1: Katalog Tempat (Bolang API /api/places)
+    # ------------------------------------------------------------------
+    def _kel1_places(self) -> Tuple[Optional[List[Dict[str, Any]]], str]:
+        cache_key = "kel1:places"
+        cached, hit, is_stale = _cache_get(cache_key)
+        if hit and not is_stale:
+            return cached, "cache"
+
+        headers = {"X-API-Key": settings.KEL1_API_KEY} if settings.KEL1_API_KEY else {}
+        data, _ = _fetch_json(
+            f"{settings.KEL1_BASE_URL.rstrip('/')}/api/places",
+            params={"limit": 100},
+            headers=headers,
+        )
+        if isinstance(data, dict) and isinstance(data.get("data"), list):
+            _cache_set(cache_key, data["data"], TTL_PLACES)
+            return data["data"], "live"
+        if hit and cached:
+            return cached, "cache"
+        return None, "fallback"
+
+    def get_nearby_places(self, trail: Trail, visit_date: Optional[str] = None) -> NearbyPlacesResponse:
+        """Places from Kel 1's catalogue that sit close to the trail, ordered by
+        distance from the last stop, so visitors can extend their day."""
+        if not self._is_bandung(trail) or not trail.waypoints:
+            return NearbyPlacesResponse(trail_id=trail.id, source="skipped")
+
+        places, source = self._kel1_places()
+        if places is None:
+            return NearbyPlacesResponse(trail_id=trail.id, source="fallback")
+
+        try:
+            day = datetime.strptime(visit_date, "%Y-%m-%d").date() if visit_date else date.today()
+        except ValueError:
+            day = date.today()
+        day_key = _DAY_KEYS[day.weekday()]
+
+        stops = sorted(trail.waypoints, key=lambda w: w.sequence)
+        last = stops[-1]
+        items: List[NearbyPlaceItem] = []
+        for p in places:
+            lat, lon = p.get("lat"), p.get("lon")
+            if lat is None or lon is None:
+                continue
+            nearest = min(_haversine_m(w.lat, w.lon, lat, lon) for w in stops)
+            if nearest < PLACE_SAME_AS_STOP_M or nearest > PLACE_RADIUS_M:
+                continue
+            hours = (p.get("opening_hours") or {}).get(day_key)
+            photo = p.get("photo") or {}
+            items.append(
+                NearbyPlaceItem(
+                    id=str(p.get("id")),
+                    name=p.get("name") or "",
+                    category=p.get("category"),
+                    lat=lat,
+                    lon=lon,
+                    distance_m=round(_haversine_m(last.lat, last.lon, lat, lon)),
+                    outdoor=bool(p.get("outdoor")),
+                    opens=hours[0] if hours else None,
+                    closes=hours[1] if hours else None,
+                    closed_today=bool(p.get("opening_hours")) and not hours,
+                    visit_min=p.get("default_visit_min"),
+                    photo_url=photo.get("url"),
+                    photo_credit=photo.get("credit"),
+                )
+            )
+        items.sort(key=lambda i: i.distance_m or 0)
+        return NearbyPlacesResponse(trail_id=trail.id, places=items[:6], source=source)

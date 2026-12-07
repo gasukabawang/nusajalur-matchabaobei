@@ -7,6 +7,8 @@ from app.domain.schemas.auth import (
     UserLoginRequest,
     UserResponse,
     TokenResponse,
+    UserUpdateRequest,
+    PasswordChangeRequest,
 )
 from app.infrastructure.repositories.user_repo import UserRepository
 
@@ -59,3 +61,31 @@ class AuthService:
             token_type="bearer",
             user=UserResponse.model_validate(user),
         )
+
+    def update_profile(self, user: User, req: UserUpdateRequest) -> UserResponse:
+        if req.email is not None:
+            email = req.email.lower().strip()
+            if email != user.email:
+                existing = self.user_repo.get_by_email(email)
+                if existing and existing.id != user.id:
+                    raise BadRequestException(
+                        code="EMAIL_ALREADY_REGISTERED",
+                        message=f"Email '{email}' sudah dipakai akun lain.",
+                    )
+                user.email = email
+        if req.full_name is not None:
+            name = req.full_name.strip()
+            if len(name) < 2:
+                raise BadRequestException(code="INVALID_NAME", message="Nama minimal 2 karakter.")
+            user.full_name = name
+        self.user_repo.save(user)
+        return UserResponse.model_validate(user)
+
+    def change_password(self, user: User, req: PasswordChangeRequest) -> None:
+        if not verify_password(req.current_password, user.hashed_password):
+            raise BadRequestException(
+                code="WRONG_PASSWORD",
+                message="Kata sandi saat ini salah.",
+            )
+        user.hashed_password = hash_password(req.new_password)
+        self.user_repo.save(user)

@@ -16,6 +16,7 @@ from app.domain.schemas.pricing import TrailPricingResponse
 from app.domain.schemas.integration import (
     CulturalContextResponse,
     HealthSupportResponse,
+    NearbyPlacesResponse,
 )
 from app.infrastructure.database import get_db
 from app.infrastructure.repositories.trail_repo import TrailRepository
@@ -30,7 +31,7 @@ router = APIRouter(prefix="/trails", tags=["Trails & Routes"])
 )
 def get_trails(
     theme: Optional[str] = Query(None, description="Filter tema (e.g. heritage, kuliner, arsitektur, alam)"),
-    city: Optional[str] = Query(None, description="Filter kota (e.g. Bandung, Jakarta)"),
+    city: Optional[str] = Query(None, description="Filter kota (layanan saat ini hanya Bandung)"),
     max_duration_min: Optional[int] = Query(None, description="Durasi maksimum dalam menit"),
     lat: Optional[float] = Query(None, description="Latitude posisi pengguna untuk kalkulasi jarak terdekat (Haversine)"),
     lon: Optional[float] = Query(None, description="Longitude posisi pengguna untuk kalkulasi jarak terdekat (Haversine)"),
@@ -88,7 +89,7 @@ def get_trail_pricing(
 ):
     """
     Menghitung harga tiket dinamis berdasarkan jumlah pos wisata, jam kunjungan,
-    risiko hujan (Kel 1), keramaian acara (Kel 3), dan peringatan bahaya (Kel 2).
+    risiko hujan (Open-Meteo), keramaian acara (Kel 3), dan peringatan bahaya (Kel 2).
     """
     service = PricingService(db)
     return service.calculate_price_for_trail(trail_id=trail_id, visit_time=visit_time, visit_date=visit_date)
@@ -136,3 +137,27 @@ def get_trail_health_support(
             message=f"Rute jalan kaki dengan ID '{trail_id}' tidak ditemukan.",
         )
     return IntegrationService().get_health_support(trail)
+
+
+@router.get(
+    "/{trail_id}/nearby-places",
+    response_model=NearbyPlacesResponse,
+    summary="Tempat Wisata di Sekitar Rute (Kel 1)",
+)
+def get_trail_nearby_places(
+    trail_id: str,
+    date: Optional[str] = Query(None, description="Tanggal kunjungan YYYY-MM-DD, untuk jam buka"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Tempat dari Katalog Tempat Kelompok 1 dalam radius 2,5 km dari rute,
+    diurutkan dari pos terakhir, lengkap dengan jam buka dan info indoor/outdoor.
+    """
+    trail = TrailRepository(db).get_by_id(trail_id)
+    if not trail:
+        raise NotFoundException(
+            code="TRAIL_NOT_FOUND",
+            message=f"Rute jalan kaki dengan ID '{trail_id}' tidak ditemukan.",
+        )
+    return IntegrationService().get_nearby_places(trail, date)

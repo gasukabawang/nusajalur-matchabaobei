@@ -9,6 +9,11 @@ class CulturalEventItem(BaseModel):
     setting: Optional[str] = None
     expected_attendance: Optional[int] = None
     location_name: Optional[str] = None
+    end_date: Optional[str] = None
+    description: Optional[str] = None
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    source_url: Optional[str] = None
 
 
 class CulturalStoryItem(BaseModel):
@@ -17,6 +22,9 @@ class CulturalStoryItem(BaseModel):
     type: Optional[str] = None
     summary: Optional[str] = None
     content: Optional[str] = None
+    author: Optional[str] = None
+    lat: Optional[float] = None
+    lon: Optional[float] = None
 
 
 class CulturalContextResponse(BaseModel):
@@ -50,6 +58,8 @@ class HazardAlertItem(BaseModel):
     severity: str = "medium"
     description: Optional[str] = None
     district_code: Optional[str] = None
+    lat: Optional[float] = None
+    lon: Optional[float] = None
 
 
 class HealthSupportResponse(BaseModel):
@@ -60,3 +70,25 @@ class HealthSupportResponse(BaseModel):
     hazard_label: Optional[str] = None
     source: str = "fallback"  # live, cache, fallback
     stale: bool = False
+
+
+class NearbyPlaceItem(BaseModel):
+    id: str
+    name: str
+    category: Optional[str] = None
+    lat: float
+    lon: float
+    distance_m: Optional[float] = None  # from the trail's last stop
+    outdoor: bool = True
+    opens: Optional[str] = None
+    closes: Optional[str] = None
+    closed_today: bool = False
+    visit_min: Optional[int] = None
+    photo_url: Optional[str] = None
+    photo_credit: Optional[str] = None
+
+
+class NearbyPlacesResponse(BaseModel):
+    trail_id: str
+    places: List[NearbyPlaceItem] = []
+    source: str = "fallback"  # live, cache, fallback, skipped

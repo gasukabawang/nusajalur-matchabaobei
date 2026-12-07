@@ -24,6 +24,9 @@ services:
       - DATABASE_URL=sqlite:////app/data/nusajalur.db
       - DEFAULT_API_KEY=${DEFAULT_API_KEY:-nj_live_matchabaobei_tst2026_secret_key}
       - DEFAULT_API_KEY_NAME=${DEFAULT_API_KEY_NAME:-Belva Health & Wellbeing Group}
+      - KEL1_API_KEY=${KEL1_API_KEY:-}
+      - KEL2_API_KEY=${KEL2_API_KEY:-}
+      - KEL3_API_KEY=${KEL3_API_KEY:-}
     volumes:
       - ./backend/data:/app/data
     networks:
