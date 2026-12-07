@@ -98,7 +98,8 @@ export const apiService = {
 
   // User Trips & Stats
   updateProfile: async (payload: { full_name?: string; email?: string }): Promise<import('../types').User> => {
-    return api.patch('/users/me', payload);
+    // PUT: the production gateway's CORS list allows PUT but not PATCH.
+    return api.put('/users/me', payload);
   },
 
   changePassword: async (current_password: string, new_password: string): Promise<void> => {

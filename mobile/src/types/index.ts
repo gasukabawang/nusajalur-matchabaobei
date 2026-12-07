@@ -87,6 +87,11 @@ export interface CulturalEventItem {
   setting?: string | null;
   expected_attendance?: number | null;
   location_name?: string | null;
+  end_date?: string | null;
+  description?: string | null;
+  lat?: number | null;
+  lon?: number | null;
+  source_url?: string | null;
 }
 
 export interface CulturalStoryItem {
@@ -95,6 +100,9 @@ export interface CulturalStoryItem {
   type?: string | null;
   summary?: string | null;
   content?: string | null;
+  author?: string | null;
+  lat?: number | null;
+  lon?: number | null;
 }
 
 export interface CulturalContextResponse {
@@ -150,7 +158,8 @@ export interface HazardAlertItem {
   severity: string;
   description?: string | null;
   district_code?: string | null;
-  is_demo?: boolean;
+  lat?: number | null;
+  lon?: number | null;
 }
 
 export interface HealthSupportResponse {
@@ -159,7 +168,7 @@ export interface HealthSupportResponse {
   pharmacies: PharmacySupportItem[];
   hazard_alerts: HazardAlertItem[];
   hazard_label?: string | null;
-  source: 'live' | 'cache' | 'fallback' | 'demo';
+  source: 'live' | 'cache' | 'fallback';
   stale: boolean;
 }
 

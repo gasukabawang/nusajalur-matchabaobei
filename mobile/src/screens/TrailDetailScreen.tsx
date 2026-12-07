@@ -9,6 +9,7 @@ import {
   ImageBackground,
   Linking,
   Modal,
+  useWindowDimensions,
 } from 'react-native';
 import { Text } from '../components/Text';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -17,14 +18,25 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { Colors, Shadow } from '../theme/colors';
 import { apiService } from '../api/apiService';
-import { Trail, PricingCalculation, CulturalContextResponse, HealthSupportResponse, NearbyPlaceItem, NearbyPlacesResponse, PassDetail } from '../types';
+import { culturalContextDirect, nearbyPlacesDirect, storyBodyDirect } from '../api/partners';
+import {
+  Trail,
+  PricingCalculation,
+  CulturalContextResponse,
+  CulturalEventItem,
+  CulturalStoryItem,
+  HealthSupportResponse,
+  NearbyPlaceItem,
+  NearbyPlacesResponse,
+  PassDetail,
+  PharmacySupportItem,
+} from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { fmt, Language, TranslationKeys } from '../i18n/translations';
-import { HAZARDS_EN } from '../i18n/contentEn';
 import { formatDistance } from '../utils/location';
 import { LegStats, PillButton } from '../components/ui';
 import { splitLegs } from '../utils/legs';
-import { curatorBio, formatIDR, nextDays, stopText, trailImage, trailText } from '../utils/format';
+import { curatorBio, formatDate, formatIDR, nextDays, stopText, trailImage, trailText } from '../utils/format';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 type Tab = 'route' | 'around' | 'safety';
@@ -60,15 +72,39 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
   const [buyError, setBuyError] = useState<string | null>(null);
   const [newPass, setNewPass] = useState<PassDetail | null>(null);
 
-  // Partner data is optional — the page works without it.
+  // Partner data is optional — the page works without it. The backend is asked first;
+  // when it has nothing (e.g. an older server), the public Kel 1 / Kel 3 APIs are read directly.
   const loadPartners = useCallback(() => {
+    if (!trail) return;
     setPartnerLoading(true);
     Promise.all([
-      apiService.getTrailCulturalContext(trailId).then(setCulture).catch(() => setCulture(null)),
+      apiService
+        .getTrailCulturalContext(trailId)
+        .catch(() => null)
+        .then(async (c) => {
+          if (!c || (c.events.length === 0 && c.stories.length === 0)) {
+            const direct = await culturalContextDirect(trail);
+            if (direct && (direct.events.length > 0 || direct.stories.length > 0)) return setCulture(direct);
+          }
+          setCulture(c);
+        }),
       apiService.getTrailHealthSupport(trailId).then(setHealth).catch(() => setHealth(null)),
-      apiService.getTrailNearbyPlaces(trailId).then(setPlaces).catch(() => setPlaces(null)),
+      apiService
+        .getTrailNearbyPlaces(trailId)
+        .catch(() => null)
+        .then(async (p) => {
+          if (!p || (p.places.length === 0 && p.source === 'fallback')) {
+            const direct = await nearbyPlacesDirect(trail);
+            if (direct) return setPlaces(direct);
+          }
+          setPlaces(p);
+        }),
     ]).finally(() => setPartnerLoading(false));
-  }, [trailId]);
+  }, [trailId, trail]);
+
+  useEffect(() => {
+    loadPartners();
+  }, [loadPartners]);
 
   useEffect(() => {
     setLoadError(null);
@@ -76,7 +112,6 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
       .getTrailDetail(trailId)
       .then(setTrail)
       .catch((err) => setLoadError(err?.message || t.detail.loadError));
-    loadPartners();
   }, [trailId]);
 
   useEffect(() => {
@@ -195,17 +230,6 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
             t={t}
           />
 
-          {(health?.hazard_alerts?.length ?? 0) > 0 && (
-            <TouchableOpacity style={styles.hazardBanner} onPress={() => setTab('safety')} activeOpacity={0.85}>
-              <Ionicons name="warning" size={18} color={Colors.danger} />
-              <Text style={styles.hazardBannerText}>
-                {fmt(t.detail.hazardBanner, { n: health!.hazard_alerts.length })}
-              </Text>
-              <Text style={styles.hazardBannerLink}>{t.detail.hazardSee}</Text>
-              <Ionicons name="chevron-forward" size={14} color={Colors.danger} />
-            </TouchableOpacity>
-          )}
-
           {/* Curator */}
           <View style={styles.curator}>
             <Image source={{ uri: trail.curator.avatar_url }} style={styles.curatorImg} />
@@ -290,18 +314,12 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
               loading={partnerLoading}
               onRetry={loadPartners}
               t={t}
+              lang={language}
             />
           )}
 
           {tab === 'safety' && (
-            <SafetyTab
-              health={health}
-              pricing={pricing}
-              loading={partnerLoading}
-              onRetry={loadPartners}
-              t={t}
-              lang={language}
-            />
+            <SafetyTab health={health} loading={partnerLoading} t={t} />
           )}
         </View>
       </ScrollView>
@@ -476,7 +494,10 @@ const AroundTab: React.FC<{
   loading: boolean;
   onRetry: () => void;
   t: TranslationKeys;
-}> = ({ culture, places, rainy, loading, onRetry, t }) => {
+  lang: Language;
+}> = ({ culture, places, rainy, loading, onRetry, t, lang }) => {
+  const [openEvent, setOpenEvent] = useState<CulturalEventItem | null>(null);
+  const [openStory, setOpenStory] = useState<CulturalStoryItem | null>(null);
   if (loading) return <Loading />;
   const events = culture?.events ?? [];
   const stories = culture?.stories ?? [];
@@ -517,31 +538,36 @@ const AroundTab: React.FC<{
               tint={Colors.sunPale}
               color={Colors.amber}
               title={ev.name}
-              sub={[ev.start_date, ev.setting].filter(Boolean).join(' · ')}
+              sub={[eventWhen(ev, lang), ev.setting ? t.detail.eventSetting[ev.setting] ?? null : null].filter(Boolean).join(' · ')}
+              onPress={() => setOpenEvent(ev)}
             />
           ))}
           {stories.length > 0 && <Text style={styles.groupTitle}>{t.detail.storiesTitle}</Text>}
           {stories.map((st) => (
-            <ListRow key={st.id} icon="book" tint={Colors.tealPale} color={Colors.teal} title={st.title} sub={st.summary || undefined} />
+            <ListRow
+              key={st.id}
+              icon="book"
+              tint={Colors.tealPale}
+              color={Colors.teal}
+              title={st.title}
+              sub={st.summary ? (st.summary.length > 110 ? `${st.summary.slice(0, 110).trim()}…` : st.summary) : undefined}
+              onPress={() => setOpenStory(st)}
+            />
           ))}
         </>
       )}
+      <EventSheet event={openEvent} onClose={() => setOpenEvent(null)} t={t} lang={lang} />
+      <StorySheet story={openStory} onClose={() => setOpenStory(null)} t={t} />
     </View>
   );
 };
 
 const SafetyTab: React.FC<{
   health: HealthSupportResponse | null;
-  pricing: PricingCalculation | null;
   loading: boolean;
-  onRetry: () => void;
   t: TranslationKeys;
-  lang: Language;
-}> = ({ health, pricing, loading, onRetry, t, lang }) => {
-  const offline = !health || health.source === 'fallback';
-  const hazards = health?.hazard_alerts ?? [];
-  const showHazard = hazards.length > 0 || !!pricing?.hazard_active;
-  // Kel 2 only covers Bandung, so far-away results (e.g. for Jakarta trails) are hidden.
+}> = ({ health, loading, t }) => {
+  // Kel 2 only covers Bandung, so far-away results are hidden.
   const pharmacies = (health?.pharmacies ?? []).filter((ph) => ph.distance_m == null || ph.distance_m <= 15000);
 
   return (
@@ -562,93 +588,18 @@ const SafetyTab: React.FC<{
 
       {loading ? (
         <Loading />
-      ) : offline ? (
-        <EmptyState
-          icon="cloud-offline-outline"
-          title={t.detail.offlineTitle}
-          text={t.detail.partnerOffline}
-          onRetry={onRetry}
-          retryLabel={t.common.retry}
-        />
       ) : (
         <>
-          {showHazard ? (
-            hazards.length > 0 ? (
-              <>
-                <Text style={styles.groupTitle}>{t.detail.hazardTitle}</Text>
-                {hazards.map((hz, i) => {
-                  const en = lang === 'en' && hz.id ? HAZARDS_EN[hz.id] : undefined;
-                  const level = (hz.severity || 'medium').toLowerCase();
-                  return (
-                    <View key={hz.id || i} style={styles.hazardCard}>
-                      <View style={styles.hazardHead}>
-                        <View style={[styles.rowIcon, { backgroundColor: '#fff' }]}>
-                          <Ionicons name="warning" size={18} color={Colors.danger} />
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.hazardTitle}>{en?.title ?? hz.title}</Text>
-                          <View style={styles.hazardTags}>
-                            <View style={[styles.sevPill, level === 'high' && { backgroundColor: Colors.danger }]}>
-                              <Text style={[styles.sevText, level === 'high' && { color: '#fff' }]}>
-                                {t.detail.severity[level] ?? hz.severity}
-                              </Text>
-                            </View>
-                            {hz.is_demo && (
-                              <View style={styles.demoPill}>
-                                <Text style={styles.demoPillText}>{t.detail.demoTag}</Text>
-                              </View>
-                            )}
-                          </View>
-                        </View>
-                      </View>
-                      {(en?.description ?? hz.description) ? (
-                        <Text style={styles.hazardDesc}>{en?.description ?? hz.description}</Text>
-                      ) : null}
-                      {hz.is_demo && <Text style={styles.demoNote}>{t.detail.demoNote}</Text>}
-                    </View>
-                  );
-                })}
-              </>
-            ) : (
-              <ListRow icon="warning" tint={Colors.dangerPale} color={Colors.danger} title={t.detail.hazard} />
-            )
-          ) : (
-            <ListRow icon="shield-checkmark" tint={Colors.tealPale} color={Colors.teal} title={t.detail.noHazard} />
-          )}
-
           {/* Only shown when Kel 2 actually returns pharmacies near this route */}
           {pharmacies.length > 0 && (
             <>
               <Text style={styles.groupTitle}>{t.detail.pharmaciesTitle}</Text>
-              {pharmacies.map((ph, i) => (
-                <TouchableOpacity
-                  key={`${ph.name}-${i}`}
-                  style={styles.listRow}
-                  activeOpacity={0.85}
-                  onPress={() => openPharmacy(ph)}
-                  accessibilityRole="link"
-                  accessibilityLabel={`${ph.name}, ${t.detail.openMaps}`}
-                >
-                  <View style={[styles.rowIcon, { backgroundColor: Colors.primaryPale }]}>
-                    <Ionicons name="medkit" size={17} color={Colors.primary} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.rowTitle}>{ph.name}</Text>
-                    {ph.address ? <Text style={styles.rowSub} numberOfLines={1}>{ph.address}</Text> : null}
-                    <Text style={styles.rowMaps}>
-                      {[
-                        ph.distance_m != null ? formatDistance(ph.distance_m) : null,
-                        ph.stock?.p3k ? t.detail.stockP3k : null,
-                        ph.stock?.obat_umum ? t.detail.stockMeds : null,
-                        t.detail.openMaps,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </Text>
-                  </View>
-                  <Ionicons name="navigate-circle" size={26} color={Colors.teal} />
-                </TouchableOpacity>
-              ))}
+              <Text style={styles.hint}>{t.detail.pharmaciesSub}</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingRight: 20 }} style={{ marginRight: -20 }}>
+                {pharmacies.map((ph, i) => (
+                  <PharmacyCard key={`${ph.name}-${i}`} pharmacy={ph} t={t} />
+                ))}
+              </ScrollView>
             </>
           )}
         </>
@@ -666,6 +617,229 @@ function placeHours(pl: NearbyPlaceItem, t: TranslationKeys) {
   return fmt(t.detail.placeHours, { o: pl.opens.replace(':', '.'), c: pl.closes.replace(':', '.') });
 }
 
+const PharmacyCard = ({ pharmacy: ph, t }: { pharmacy: PharmacySupportItem; t: TranslationKeys }) => {
+  const stock = [ph.stock?.p3k ? t.detail.stockP3k : null, ph.stock?.obat_umum ? t.detail.stockMeds : null].filter(Boolean).join(' · ');
+  return (
+    <TouchableOpacity
+      style={styles.placeCard}
+      activeOpacity={0.9}
+      onPress={() => openPlaceInMaps(ph.name, ph.lat, ph.lon, ph.address)}
+      accessibilityRole="link"
+      accessibilityLabel={`${ph.name}, ${t.detail.openMaps}`}
+    >
+      <View style={styles.pharmHead}>
+        <View style={styles.pharmIcon}>
+          <Ionicons name="medkit" size={20} color={Colors.primary} />
+        </View>
+        {ph.distance_m != null && (
+          <View style={styles.pharmDist}>
+            <Ionicons name="walk" size={11} color={Colors.primary} />
+            <Text style={styles.pharmDistText}>{formatDistance(ph.distance_m)}</Text>
+          </View>
+        )}
+      </View>
+      <View style={styles.placeBody}>
+        <Text style={styles.placeName} numberOfLines={2}>{ph.name}</Text>
+        {ph.address ? <Text style={styles.placeMetaText} numberOfLines={2}>{ph.address}</Text> : null}
+        {stock ? <Text style={styles.placeCat}>{stock}</Text> : null}
+        <View style={[styles.placeMeta, { marginTop: 4 }]}>
+          <Ionicons name="navigate" size={12} color={Colors.teal} />
+          <Text style={styles.mapsLink}>{t.detail.openMaps}</Text>
+        </View>
+      </View>
+    </TouchableOpacity>
+  );
+};
+
+function eventWhen(ev: CulturalEventItem, lang: Language) {
+  if (!ev.start_date) return null;
+  const start = formatDate(ev.start_date, lang);
+  return ev.end_date && ev.end_date !== ev.start_date ? `${start} – ${formatDate(ev.end_date, lang)}` : start;
+}
+
+const EventSheet = ({ event, onClose, t, lang }: { event: CulturalEventItem | null; onClose: () => void; t: TranslationKeys; lang: Language }) => {
+  const insets = useSafeAreaInsets();
+  const when = event ? eventWhen(event, lang) : null;
+  const setting = event?.setting ? t.detail.eventSetting[event.setting] : null;
+  return (
+    <Modal visible={!!event} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={styles.overlay}>
+        <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
+        {event && (
+          <View style={[styles.modal, { paddingBottom: Math.max(insets.bottom, 20) + 8 }]}>
+            <View style={styles.handle} />
+            <View style={styles.eventHead}>
+              <View style={[styles.rowIcon, { backgroundColor: Colors.sunPale, width: 48, height: 48, borderRadius: 24 }]}>
+                <Ionicons name="calendar" size={22} color={Colors.amber} />
+              </View>
+              <Text style={styles.eventTitle}>{event.name}</Text>
+              <TouchableOpacity onPress={onClose} hitSlop={10} accessibilityLabel={t.common.close}>
+                <Ionicons name="close" size={24} color={Colors.muted} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.eventFacts}>
+              {when && <EventFact icon="calendar-outline" text={when} />}
+              {event.location_name && <EventFact icon="location-outline" text={event.location_name} />}
+              {setting && <EventFact icon={event.setting === 'indoor' ? 'home-outline' : 'sunny-outline'} text={setting} />}
+              {event.expected_attendance ? (
+                <EventFact icon="people-outline" text={fmt(t.detail.eventCrowd, { n: event.expected_attendance.toLocaleString('id-ID') })} />
+              ) : null}
+            </View>
+
+            {event.description ? <Text style={styles.eventDesc}>{event.description}</Text> : null}
+
+            <View style={styles.eventActions}>
+              {(event.lat != null || event.location_name) && (
+                <PillButton
+                  label={t.detail.eventMaps}
+                  icon="navigate"
+                  onPress={() => openPlaceInMaps(event.location_name || event.name, event.lat, event.lon, 'Bandung')}
+                  style={{ flex: 1 }}
+                />
+              )}
+              {event.source_url ? (
+                <PillButton label={t.detail.eventSource} variant="soft" onPress={() => Linking.openURL(event.source_url!)} style={{ flex: 1 }} />
+              ) : null}
+            </View>
+          </View>
+        )}
+      </View>
+    </Modal>
+  );
+};
+
+/** Split partner text into paragraphs and drop a trailing "…" cut-off marker's extra spaces. */
+const paragraphsOf = (text: string) => {
+  const paras = text
+    .split(/\n\s*\n|\r\n\s*\r\n/)
+    .map((p) => p.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  // One long block reads like a wall of text: regroup it, three sentences per paragraph.
+  if (paras.length !== 1 || paras[0].length < 400) return paras;
+  const sentences = paras[0].match(/[^.!?…]+[.!?…]+["')\]]*\s*|[^.!?…]+$/g) ?? [paras[0]];
+  const out: string[] = [];
+  for (let i = 0; i < sentences.length; i += 3) out.push(sentences.slice(i, i + 3).join('').trim());
+  return out;
+};
+
+/** "Tim Kisah & Kalender Budaya (disusun dari Wikipedia)" -> name + source, shown on separate lines. */
+const splitAuthor = (author?: string | null) => {
+  if (!author) return { name: null as string | null, source: null as string | null };
+  const m = author.match(/^(.*?)\s*\((?:disusun dari|sumber:?|from)\s*(.+)\)\s*$/i);
+  return m ? { name: m[1], source: m[2] } : { name: author, source: null };
+};
+
+/** A Kel 3 story as a reading sheet: summary shows at once, then the full text from the story endpoint. */
+const StorySheet = ({ story, onClose, t }: { story: CulturalStoryItem | null; onClose: () => void; t: TranslationKeys }) => {
+  const insets = useSafeAreaInsets();
+  const { height: winH } = useWindowDimensions();
+  const [body, setBody] = useState<string | null>(null);
+  const [fetching, setFetching] = useState(false);
+
+  useEffect(() => {
+    setBody(null);
+    if (!story) return;
+    let alive = true;
+    setFetching(true);
+    storyBodyDirect(story.id)
+      .then((b) => alive && setBody(b))
+      .finally(() => alive && setFetching(false));
+    return () => {
+      alive = false;
+    };
+  }, [story?.id]);
+
+  const text = body || story?.content || story?.summary || '';
+  const paras = paragraphsOf(text);
+  const minutes = Math.max(1, Math.round(text.split(/\s+/).length / 200));
+  const type = story?.type ? t.detail.storyType[story.type] ?? story.type : null;
+  const { name: author, source } = splitAuthor(story?.author);
+  const hasMap = story?.lat != null && story?.lon != null;
+
+  return (
+    <Modal visible={!!story} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={styles.overlay}>
+        <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
+        {story && (
+          <View style={styles.storySheet}>
+            <LinearGradient colors={[Colors.primary, Colors.teal]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.storyHero}>
+              <View style={styles.storyHandle} />
+              <Ionicons name="book" size={120} color="rgba(255,255,255,0.08)" style={styles.storyHeroArt} />
+              <View style={styles.storyHeroTop}>
+                <View style={styles.storyChips}>
+                  {type && (
+                    <View style={[styles.storyChip, styles.storyChipSun]}>
+                      <Text style={styles.storyChipSunText}>{type}</Text>
+                    </View>
+                  )}
+                  <View style={styles.storyChip}>
+                    <Ionicons name="time-outline" size={13} color="#fff" />
+                    <Text style={styles.storyChipText}>{fmt(t.detail.storyRead, { n: minutes })}</Text>
+                  </View>
+                </View>
+                <TouchableOpacity onPress={onClose} hitSlop={10} style={styles.storyClose} accessibilityLabel={t.common.close}>
+                  <Ionicons name="close" size={20} color="#fff" />
+                </TouchableOpacity>
+              </View>
+              <Text style={styles.storyTitle}>{story.title}</Text>
+              {author && (
+                <View style={styles.storyAuthor}>
+                  <View style={styles.storyAvatar}>
+                    <Ionicons name="person" size={14} color={Colors.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.storyAuthorName} numberOfLines={1}>{author}</Text>
+                    {source && <Text style={styles.storyAuthorSource}>{fmt(t.detail.storySource, { s: source })}</Text>}
+                  </View>
+                </View>
+              )}
+            </LinearGradient>
+
+            <ScrollView
+              style={{ maxHeight: winH * 0.5 }}
+              contentContainerStyle={styles.storyBody}
+              showsVerticalScrollIndicator={false}
+            >
+              {paras.map((p, i) => (
+                <Text key={i} style={i === 0 && paras.length > 1 && p.length < 320 ? styles.storyLead : styles.storyPara}>
+                  {p}
+                </Text>
+              ))}
+              {fetching && !body ? (
+                <View style={styles.storyLoadingRow}>
+                  <ActivityIndicator size="small" color={Colors.teal} />
+                  <Text style={styles.storyLoading}>{t.detail.storyLoading}</Text>
+                </View>
+              ) : null}
+            </ScrollView>
+
+            <View style={[styles.storyFooter, { paddingBottom: Math.max(insets.bottom, 16) + 4 }]}>
+              {hasMap ? (
+                <PillButton
+                  label={t.detail.eventMaps}
+                  icon="navigate"
+                  onPress={() => openPlaceInMaps(story.title, story.lat, story.lon, 'Bandung')}
+                  style={{ flex: 1 }}
+                />
+              ) : (
+                <PillButton label={t.common.close} variant="soft" onPress={onClose} style={{ flex: 1 }} />
+              )}
+            </View>
+          </View>
+        )}
+      </View>
+    </Modal>
+  );
+};
+
+const EventFact = ({ icon, text }: { icon: IconName; text: string }) => (
+  <View style={styles.eventFact}>
+    <Ionicons name={icon} size={16} color={Colors.primary} />
+    <Text style={styles.eventFactText}>{text}</Text>
+  </View>
+);
+
 const PlaceCard = ({ place, rainy, t }: { place: NearbyPlaceItem; rainy: boolean; t: TranslationKeys }) => {
   const hours = placeHours(place, t);
   const category = place.category ? t.detail.placeCategory[place.category] ?? place.category : null;
@@ -673,7 +847,7 @@ const PlaceCard = ({ place, rainy, t }: { place: NearbyPlaceItem; rainy: boolean
     <TouchableOpacity
       style={styles.placeCard}
       activeOpacity={0.9}
-      onPress={() => openInMaps(`${place.name}, Bandung`)}
+      onPress={() => openPlaceInMaps(place.name, place.lat, place.lon, 'Bandung')}
       accessibilityRole="link"
       accessibilityLabel={`${place.name}, ${t.detail.openMaps}`}
     >
@@ -714,10 +888,13 @@ function openInMaps(query: string) {
   Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`);
 }
 
-// Search by name + address so Maps opens the actual place; fall back to coordinates.
-function openPharmacy(ph: { name: string; address?: string | null; lat?: number | null; lon?: number | null }) {
-  const query = ph.address ? `${ph.name}, ${ph.address}` : ph.lat != null && ph.lon != null ? `${ph.lat},${ph.lon}` : ph.name;
-  openInMaps(query);
+/** Searches the name around its exact coordinates, so Maps lands on that very place. */
+function openPlaceInMaps(name: string, lat?: number | null, lon?: number | null, area?: string | null) {
+  if (lat != null && lon != null) {
+    Linking.openURL(`https://www.google.com/maps/search/${encodeURIComponent(name)}/@${lat},${lon},18z`);
+  } else {
+    openInMaps(area ? `${name}, ${area}` : name);
+  }
 }
 
 const WEATHER_ICON: Record<string, IconName> = { low: 'sunny', medium: 'partly-sunny', high: 'rainy' };
@@ -791,17 +968,41 @@ const Fact = ({ icon, tint, color, value, label }: { icon: IconName; tint: strin
   </View>
 );
 
-const ListRow = ({ icon, tint, color, title, sub }: { icon: IconName; tint: string; color: string; title: string; sub?: string }) => (
-  <View style={styles.listRow}>
-    <View style={[styles.rowIcon, { backgroundColor: tint }]}>
-      <Ionicons name={icon} size={17} color={color} />
-    </View>
-    <View style={{ flex: 1 }}>
-      <Text style={styles.rowTitle}>{title}</Text>
-      {sub ? <Text style={styles.rowSub} numberOfLines={2}>{sub}</Text> : null}
-    </View>
-  </View>
-);
+const ListRow = ({
+  icon,
+  tint,
+  color,
+  title,
+  sub,
+  onPress,
+}: {
+  icon: IconName;
+  tint: string;
+  color: string;
+  title: string;
+  sub?: string;
+  onPress?: () => void;
+}) => {
+  const body = (
+    <>
+      <View style={[styles.rowIcon, { backgroundColor: tint }]}>
+        <Ionicons name={icon} size={17} color={color} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.rowTitle}>{title}</Text>
+        {sub ? <Text style={styles.rowSub} numberOfLines={2}>{sub}</Text> : null}
+      </View>
+      {onPress ? <Ionicons name="chevron-forward" size={18} color={Colors.muted} /> : null}
+    </>
+  );
+  return onPress ? (
+    <TouchableOpacity style={styles.listRow} onPress={onPress} activeOpacity={0.85} accessibilityRole="button">
+      {body}
+    </TouchableOpacity>
+  ) : (
+    <View style={styles.listRow}>{body}</View>
+  );
+};
 
 const EmptyState = ({
   icon,
@@ -994,28 +1195,6 @@ const styles = StyleSheet.create({
   voucherName: { fontSize: 13, fontWeight: '700', color: Colors.ink },
   voucherText: { fontSize: 12, lineHeight: 17, color: Colors.amber, marginTop: 1 },
 
-  hazardBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 12,
-    paddingHorizontal: 14,
-    height: 46,
-    borderRadius: 14,
-    backgroundColor: Colors.dangerPale,
-  },
-  hazardBannerText: { flex: 1, fontSize: 13, fontWeight: '700', color: Colors.danger },
-  hazardBannerLink: { fontSize: 12, fontWeight: '700', color: Colors.danger },
-  hazardCard: { padding: 14, borderRadius: 18, backgroundColor: Colors.dangerPale, gap: 10 },
-  hazardHead: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
-  hazardTitle: { fontSize: 14, lineHeight: 19, fontWeight: '700', color: Colors.ink },
-  hazardTags: { flexDirection: 'row', gap: 6, marginTop: 6 },
-  sevPill: { paddingHorizontal: 8, height: 22, borderRadius: 11, justifyContent: 'center', backgroundColor: '#F6C9BD' },
-  sevText: { fontSize: 11, fontWeight: '700', color: Colors.danger },
-  demoPill: { paddingHorizontal: 8, height: 22, borderRadius: 11, justifyContent: 'center', backgroundColor: Colors.lemon },
-  demoPillText: { fontSize: 11, fontWeight: '700', color: Colors.ink },
-  hazardDesc: { fontSize: 13, lineHeight: 19, color: Colors.inkSoft },
-  demoNote: { fontSize: 11, color: Colors.muted, fontStyle: 'italic' },
   rowMaps: { fontSize: 12, color: Colors.teal, fontWeight: '600', marginTop: 2 },
   groupTitle: { fontSize: 15, fontWeight: '700', color: Colors.ink, marginTop: 6 },
   placeCard: { width: 216, borderRadius: 20, backgroundColor: Colors.surface, overflow: 'hidden', ...Shadow.card },
@@ -1036,6 +1215,47 @@ const styles = StyleSheet.create({
   placeBody: { padding: 12, gap: 4 },
   placeName: { fontSize: 14, fontWeight: '700', color: Colors.ink, lineHeight: 19 },
   placeCat: { fontSize: 12, fontWeight: '600', color: Colors.amber },
+  mapsLink: { fontSize: 12, fontWeight: '700', color: Colors.teal },
+  pharmHead: {
+    height: 72,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    backgroundColor: Colors.primaryPale,
+  },
+  pharmIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  pharmDist: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 24, paddingHorizontal: 9, borderRadius: 12, backgroundColor: '#fff' },
+  pharmDistText: { fontSize: 11, fontWeight: '700', color: Colors.primary },
+  eventHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  eventTitle: { flex: 1, fontSize: 18, lineHeight: 24, fontWeight: '800', color: Colors.ink, letterSpacing: -0.3 },
+  eventFacts: { marginTop: 18, gap: 10 },
+  eventFact: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  eventFactText: { flex: 1, fontSize: 14, color: Colors.ink, fontWeight: '500' },
+  storySheet: { backgroundColor: Colors.background, borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: 'hidden' },
+  storyHero: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 20, overflow: 'hidden' },
+  storyHeroArt: { position: 'absolute', right: -18, bottom: -22, transform: [{ rotate: '-12deg' }] },
+  storyHandle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.35)', marginBottom: 14 },
+  storyHeroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  storyChips: { flexDirection: 'row', gap: 8, flexWrap: 'wrap', flex: 1 },
+  storyChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.16)' },
+  storyChipText: { fontSize: 12, fontWeight: '600', color: '#fff' },
+  storyChipSun: { backgroundColor: Colors.lemon },
+  storyChipSunText: { fontSize: 12, fontWeight: '700', color: Colors.ink },
+  storyClose: { width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
+  storyTitle: { marginTop: 14, fontSize: 24, lineHeight: 30, fontWeight: '800', color: '#fff', letterSpacing: -0.4 },
+  storyAuthor: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 },
+  storyAvatar: { width: 30, height: 30, borderRadius: 15, backgroundColor: Colors.mint, alignItems: 'center', justifyContent: 'center' },
+  storyAuthorName: { fontSize: 13, fontWeight: '700', color: '#fff' },
+  storyAuthorSource: { fontSize: 12, color: 'rgba(255,255,255,0.75)', marginTop: 1 },
+  storyBody: { paddingHorizontal: 22, paddingTop: 20, paddingBottom: 12, gap: 14 },
+  storyLead: { fontSize: 17, lineHeight: 27, fontWeight: '600', color: Colors.ink },
+  storyPara: { fontSize: 15, lineHeight: 25, color: Colors.inkSoft },
+  storyLoadingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  storyLoading: { fontSize: 13, color: Colors.muted },
+  storyFooter: { flexDirection: 'row', paddingHorizontal: 20, paddingTop: 12, borderTopWidth: 1, borderTopColor: Colors.border, backgroundColor: Colors.background },
+  eventDesc: { marginTop: 16, fontSize: 14, lineHeight: 21, color: Colors.inkSoft },
+  eventActions: { flexDirection: 'row', gap: 10, marginTop: 20 },
   placeMeta: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   placeMetaText: { fontSize: 12, color: Colors.inkSoft, fontWeight: '500' },
   listRow: {
