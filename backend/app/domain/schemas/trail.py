@@ -21,6 +21,7 @@ class WaypointSimpleResponse(BaseModel):
     description: str
     lat: float
     lon: float
+    district_code: Optional[str] = None
     radius_m: int
     umkm_name: str
     promo_teaser: str
@@ -36,6 +37,7 @@ class TrailListItem(BaseModel):
     theme: str
     description: str
     city: str
+    district_code: Optional[str] = None
     distance_km: float
     est_duration_min: int
     est_steps: int

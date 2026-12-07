@@ -5,13 +5,20 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.application.trail_service import TrailService
 from app.application.pricing_service import PricingService
+from app.application.integration_service import IntegrationService
+from app.core.exceptions import NotFoundException
 from app.domain.models import User
 from app.domain.schemas.trail import (
     TrailsListResponse,
     TrailDetailResponse,
 )
 from app.domain.schemas.pricing import TrailPricingResponse
+from app.domain.schemas.integration import (
+    CulturalContextResponse,
+    HealthSupportResponse,
+)
 from app.infrastructure.database import get_db
+from app.infrastructure.repositories.trail_repo import TrailRepository
 
 router = APIRouter(prefix="/trails", tags=["Trails & Routes"])
 
@@ -72,12 +79,60 @@ def get_trail_pricing(
         None,
         description="Format waktu HH:MM (contoh: '06:30'). Jam pagi (05:00 - 08:30) mendapatkan diskon off-peak 20%",
     ),
+    visit_date: Optional[str] = Query(
+        None,
+        description="Tanggal kunjungan YYYY-MM-DD untuk kalkulasi risiko hujan dan keramaian acara",
+    ),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
-    Menghitung harga tiket dinamis berdasarkan jumlah pos wisata dan jam kunjungan.
-    Kunjungan off-peak pagi hari mendapatkan diskon 20%.
+    Menghitung harga tiket dinamis berdasarkan jumlah pos wisata, jam kunjungan,
+    risiko hujan (Kel 1), keramaian acara (Kel 3), dan peringatan bahaya (Kel 2).
     """
     service = PricingService(db)
-    return service.calculate_price_for_trail(trail_id=trail_id, visit_time=visit_time)
+    return service.calculate_price_for_trail(trail_id=trail_id, visit_time=visit_time, visit_date=visit_date)
+
+
+@router.get(
+    "/{trail_id}/cultural-context",
+    response_model=CulturalContextResponse,
+    summary="Konteks Budaya & Acara Terdekat (Kel 3)",
+)
+def get_trail_cultural_context(
+    trail_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Mengambil acara budaya dan kisah terdekat dari Kelompok 3 (Bandung Raya).
+    """
+    trail = TrailRepository(db).get_by_id(trail_id)
+    if not trail:
+        raise NotFoundException(
+            code="TRAIL_NOT_FOUND",
+            message=f"Rute jalan kaki dengan ID '{trail_id}' tidak ditemukan.",
+        )
+    return IntegrationService().get_cultural_context(trail)
+
+
+@router.get(
+    "/{trail_id}/health-support",
+    response_model=HealthSupportResponse,
+    summary="Dukungan Kesehatan, Apotek & Peringatan Bahaya (Kel 2)",
+)
+def get_trail_health_support(
+    trail_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Mengambil apotek terdekat, ringkasan stok obat, dan peringatan bahaya jalan dari Kelompok 2.
+    """
+    trail = TrailRepository(db).get_by_id(trail_id)
+    if not trail:
+        raise NotFoundException(
+            code="TRAIL_NOT_FOUND",
+            message=f"Rute jalan kaki dengan ID '{trail_id}' tidak ditemukan.",
+        )
+    return IntegrationService().get_health_support(trail)

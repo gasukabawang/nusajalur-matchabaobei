@@ -53,6 +53,7 @@ class Trail(Base):
     theme = Column(String(64), index=True, nullable=False)  # heritage, kuliner, arsitektur, alam, sejarah
     description = Column(Text, nullable=False)
     city = Column(String(100), default="Bandung", nullable=False)
+    district_code = Column(String(32), nullable=True, index=True)
     distance_km = Column(Float, nullable=False)
     est_duration_min = Column(Integer, nullable=False)
     est_steps = Column(Integer, nullable=False)
@@ -83,6 +84,7 @@ class Waypoint(Base):
     description = Column(Text, nullable=False)
     lat = Column(Float, nullable=False)
     lon = Column(Float, nullable=False)
+    district_code = Column(String(32), nullable=True, index=True)
     radius_m = Column(Integer, default=50, nullable=False)  # Toleransi checkin GPS
 
     # Protected content: unlocked upon check-in

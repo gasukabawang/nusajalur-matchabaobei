@@ -46,6 +46,20 @@ export interface Trail {
   waypoints?: Waypoint[];
 }
 
+export interface RainRiskInfo {
+  probability: number;
+  level: 'low' | 'medium' | 'high' | 'unknown';
+  source: 'live' | 'cache' | 'fallback';
+}
+
+export interface EventDemandInfo {
+  event_id?: string | null;
+  event_name?: string | null;
+  expected_attendance: number;
+  multiplier: number;
+  source: 'live' | 'cache' | 'fallback' | 'skipped';
+}
+
 export interface PricingCalculation {
   trail_id: string;
   trail_title: string;
@@ -54,11 +68,76 @@ export interface PricingCalculation {
   waypoint_subtotal_idr: number;
   subtotal_idr: number;
   visit_time_evaluated: string;
+  visit_date_evaluated?: string | null;
   is_off_peak: boolean;
   discount_percentage: number;
   discount_amount_idr: number;
   final_price_idr: number;
   pricing_rule: string;
+  rain_risk?: RainRiskInfo | null;
+  event_demand?: EventDemandInfo | null;
+  hazard_active?: boolean;
+  reschedule_free?: boolean;
+}
+
+export interface CulturalEventItem {
+  id: string;
+  name: string;
+  start_date?: string | null;
+  setting?: string | null;
+  expected_attendance?: number | null;
+  location_name?: string | null;
+}
+
+export interface CulturalStoryItem {
+  id: string;
+  title: string;
+  type?: string | null;
+  summary?: string | null;
+  content?: string | null;
+}
+
+export interface CulturalContextResponse {
+  trail_id: string;
+  district_code?: string | null;
+  events: CulturalEventItem[];
+  stories: CulturalStoryItem[];
+  source: 'live' | 'cache' | 'fallback' | 'skipped';
+  stale: boolean;
+}
+
+export interface PharmacyStockInfo {
+  p3k: boolean;
+  obat_umum: boolean;
+  confidence: number;
+  updated_at?: string | null;
+}
+
+export interface PharmacySupportItem {
+  name: string;
+  address?: string | null;
+  distance_m?: number | null;
+  lat?: number | null;
+  lon?: number | null;
+  stock?: PharmacyStockInfo | null;
+}
+
+export interface HazardAlertItem {
+  id?: string | null;
+  title: string;
+  severity: string;
+  description?: string | null;
+  district_code?: string | null;
+}
+
+export interface HealthSupportResponse {
+  trail_id: string;
+  district_code?: string | null;
+  pharmacies: PharmacySupportItem[];
+  hazard_alerts: HazardAlertItem[];
+  hazard_label?: string | null;
+  source: 'live' | 'cache' | 'fallback';
+  stale: boolean;
 }
 
 export interface WaypointProgress {

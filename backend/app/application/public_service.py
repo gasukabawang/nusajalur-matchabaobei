@@ -69,6 +69,7 @@ class PublicService:
                 theme=t.theme,
                 description=t.description,
                 city=t.city,
+                district_code=t.district_code,
                 distance_km=t.distance_km,
                 est_duration_min=t.est_duration_min,
                 est_steps=t.est_steps,
