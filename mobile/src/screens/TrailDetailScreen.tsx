@@ -19,6 +19,7 @@ import * as Haptics from 'expo-haptics';
 import { Colors, Shadow } from '../theme/colors';
 import { apiService } from '../api/apiService';
 import { culturalContextDirect, nearbyPlacesDirect, storyBodyDirect } from '../api/partners';
+import { wikiImages } from '../api/wikiImages';
 import {
   Trail,
   PricingCalculation,
@@ -498,6 +499,21 @@ const AroundTab: React.FC<{
 }> = ({ culture, places, rainy, loading, onRetry, t, lang }) => {
   const [openEvent, setOpenEvent] = useState<CulturalEventItem | null>(null);
   const [openStory, setOpenStory] = useState<CulturalStoryItem | null>(null);
+  const [photos, setPhotos] = useState<Record<string, string | null>>({});
+
+  // Kel 3 sends no pictures: events get a photo of their venue, stories the photo of their Wikipedia article.
+  useEffect(() => {
+    if (!culture) return;
+    let alive = true;
+    const qs = [...culture.events.map((e) => e.location_name || ''), ...culture.stories.map((s) => s.title)];
+    wikiImages(qs).then((r) => alive && setPhotos(r));
+    return () => {
+      alive = false;
+    };
+  }, [culture]);
+  const eventPhoto = (e: CulturalEventItem) => (e.location_name ? photos[e.location_name.trim()] ?? null : null);
+  const storyPhoto = (s: CulturalStoryItem) => photos[s.title.trim()] ?? null;
+
   if (loading) return <Loading />;
   const events = culture?.events ?? [];
   const stories = culture?.stories ?? [];
@@ -531,33 +547,25 @@ const AroundTab: React.FC<{
       ) : (
         <>
           {events.length > 0 && <Text style={styles.groupTitle}>{t.detail.eventsTitle}</Text>}
-          {events.map((ev) => (
-            <ListRow
-              key={ev.id}
-              icon="calendar"
-              tint={Colors.sunPale}
-              color={Colors.amber}
-              title={ev.name}
-              sub={[eventWhen(ev, lang), ev.setting ? t.detail.eventSetting[ev.setting] ?? null : null].filter(Boolean).join(' · ')}
-              onPress={() => setOpenEvent(ev)}
-            />
-          ))}
+          {events.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardRow} style={{ marginRight: -20 }}>
+              {events.map((ev) => (
+                <EventCard key={ev.id} event={ev} photo={eventPhoto(ev)} onPress={() => setOpenEvent(ev)} t={t} lang={lang} />
+              ))}
+            </ScrollView>
+          )}
           {stories.length > 0 && <Text style={styles.groupTitle}>{t.detail.storiesTitle}</Text>}
-          {stories.map((st) => (
-            <ListRow
-              key={st.id}
-              icon="book"
-              tint={Colors.tealPale}
-              color={Colors.teal}
-              title={st.title}
-              sub={st.summary ? (st.summary.length > 110 ? `${st.summary.slice(0, 110).trim()}…` : st.summary) : undefined}
-              onPress={() => setOpenStory(st)}
-            />
-          ))}
+          {stories.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardRow} style={{ marginRight: -20 }}>
+              {stories.map((st) => (
+                <StoryCard key={st.id} story={st} photo={storyPhoto(st)} onPress={() => setOpenStory(st)} t={t} />
+              ))}
+            </ScrollView>
+          )}
         </>
       )}
-      <EventSheet event={openEvent} onClose={() => setOpenEvent(null)} t={t} lang={lang} />
-      <StorySheet story={openStory} onClose={() => setOpenStory(null)} t={t} />
+      <EventSheet event={openEvent} photo={openEvent ? eventPhoto(openEvent) : null} onClose={() => setOpenEvent(null)} t={t} lang={lang} />
+      <StorySheet story={openStory} photo={openStory ? storyPhoto(openStory) : null} onClose={() => setOpenStory(null)} t={t} />
     </View>
   );
 };
@@ -651,13 +659,126 @@ const PharmacyCard = ({ pharmacy: ph, t }: { pharmacy: PharmacySupportItem; t: T
   );
 };
 
+/** Icon + gradient shown when no photo was found, picked from what the event or story is about. */
+const KIND_ART: { re: RegExp; icon: IconName; colors: [string, string] }[] = [
+  { re: /tari|jaipong|ronggeng|merak/i, icon: 'body', colors: ['#BF820F', '#EE9B00'] },
+  { re: /tembang|musik|kacapi|kecapi|gamelan|degung|calung|angklung|konser|pantun/i, icon: 'musical-notes', colors: ['#005F73', '#0A9396'] },
+  { re: /pasar|kuliner|makan|jajan|food|seblak|cilok|cimol|cireng|lotek|bajigur|timbel|misro|kocok/i, icon: 'restaurant', colors: ['#B5452F', '#EE9B00'] },
+  { re: /diskusi|seminar|talk|sejarah|museum/i, icon: 'library', colors: ['#0B2E36', '#005F73'] },
+  { re: /dongeng|cerita|legenda|sangkuriang/i, icon: 'book', colors: ['#0A9396', '#BAD9CE'] },
+  { re: /pawai|festival|karnaval|parade|malam/i, icon: 'sparkles', colors: ['#005F73', '#F2BB16'] },
+];
+const artFor = (text: string, fallback: IconName = 'sparkles') =>
+  KIND_ART.find((k) => k.re.test(text)) ?? { icon: fallback, colors: ['#005F73', '#0A9396'] as [string, string] };
+
+/** A photo, or a designed placeholder when there is none (never an empty grey box). */
+const CardArt = ({ photo, text, fallbackIcon, style }: { photo: string | null; text: string; fallbackIcon?: IconName; style: any }) => {
+  if (photo) return <Image source={{ uri: photo }} style={style} />;
+  const art = artFor(text, fallbackIcon);
+  return (
+    <LinearGradient colors={art.colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[style, styles.artBox]}>
+      <Ionicons name={art.icon} size={84} color="rgba(255,255,255,0.18)" style={styles.artBig} />
+      <Ionicons name={art.icon} size={30} color="#fff" />
+    </LinearGradient>
+  );
+};
+
+const MONTHS: Record<Language, string[]> = {
+  id: ['JAN', 'FEB', 'MAR', 'APR', 'MEI', 'JUN', 'JUL', 'AGU', 'SEP', 'OKT', 'NOV', 'DES'],
+  en: ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'],
+};
+
+/** "Hari ini" / "Besok" for events that are that close, else null. */
+function eventSoon(ev: CulturalEventItem, t: TranslationKeys): string | null {
+  if (!ev.start_date) return null;
+  const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const now = new Date();
+  const today = day(now);
+  const tomorrow = day(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+  const end = ev.end_date || ev.start_date;
+  if (ev.start_date <= today && end >= today) return t.detail.eventToday;
+  if (ev.start_date === tomorrow) return t.detail.eventTomorrow;
+  return null;
+}
+
+const EventCard = ({ event, photo, onPress, t, lang }: { event: CulturalEventItem; photo: string | null; onPress: () => void; t: TranslationKeys; lang: Language }) => {
+  const [y, m, d] = (event.start_date || '').split('-').map(Number);
+  const soon = eventSoon(event, t);
+  const setting = event.setting ? t.detail.eventSetting[event.setting] : null;
+  return (
+    <TouchableOpacity style={styles.evCard} activeOpacity={0.9} onPress={onPress} accessibilityRole="button" accessibilityLabel={event.name}>
+      <View>
+        <CardArt photo={photo} text={`${event.name} ${event.description ?? ''}`} fallbackIcon="calendar" style={styles.evImg} />
+        <LinearGradient colors={['transparent', 'rgba(5,32,38,0.55)']} style={styles.evShade} />
+        {y && m && d ? (
+          <View style={styles.evDate}>
+            <Text style={styles.evDay}>{d}</Text>
+            <Text style={styles.evMonth}>{MONTHS[lang][m - 1]}</Text>
+          </View>
+        ) : null}
+        {soon && (
+          <View style={styles.evSoon}>
+            <View style={styles.evSoonDot} />
+            <Text style={styles.evSoonText}>{soon}</Text>
+          </View>
+        )}
+        {setting && (
+          <View style={styles.evSetting}>
+            <Ionicons name={event.setting === 'indoor' ? 'home' : 'sunny'} size={11} color="#fff" />
+            <Text style={styles.evSettingText}>{setting}</Text>
+          </View>
+        )}
+      </View>
+      <View style={styles.placeBody}>
+        <Text style={styles.placeName} numberOfLines={2}>{event.name}</Text>
+        {event.location_name ? (
+          <View style={styles.placeMeta}>
+            <Ionicons name="location" size={12} color={Colors.teal} />
+            <Text style={styles.placeMetaText} numberOfLines={1}>{event.location_name}</Text>
+          </View>
+        ) : null}
+        {event.expected_attendance ? (
+          <View style={styles.placeMeta}>
+            <Ionicons name="people" size={12} color={Colors.amber} />
+            <Text style={styles.placeMetaText}>{fmt(t.detail.eventPeople, { n: event.expected_attendance.toLocaleString('id-ID') })}</Text>
+          </View>
+        ) : null}
+      </View>
+    </TouchableOpacity>
+  );
+};
+
+const StoryCard = ({ story, photo, onPress, t }: { story: CulturalStoryItem; photo: string | null; onPress: () => void; t: TranslationKeys }) => {
+  const type = story.type ? t.detail.storyType[story.type] ?? story.type : null;
+  return (
+    <TouchableOpacity style={styles.stCard} activeOpacity={0.9} onPress={onPress} accessibilityRole="button" accessibilityLabel={story.title}>
+      <View>
+        <CardArt photo={photo} text={`${story.type ?? ''} ${story.title}`} fallbackIcon="book" style={styles.stImg} />
+        {type && (
+          <View style={styles.placeTag}>
+            <Text style={styles.placeTagText}>{type}</Text>
+          </View>
+        )}
+      </View>
+      <View style={styles.placeBody}>
+        <Text style={styles.placeName} numberOfLines={2}>{story.title}</Text>
+        {story.summary ? <Text style={styles.stSummary} numberOfLines={2}>{story.summary}</Text> : null}
+        <View style={[styles.placeMeta, { marginTop: 2 }]}>
+          <Ionicons name="book-outline" size={12} color={Colors.teal} />
+          <Text style={[styles.placeMetaText, { color: Colors.teal, fontWeight: '700' }]}>{t.detail.storyOpen}</Text>
+        </View>
+      </View>
+    </TouchableOpacity>
+  );
+};
+
 function eventWhen(ev: CulturalEventItem, lang: Language) {
   if (!ev.start_date) return null;
   const start = formatDate(ev.start_date, lang);
   return ev.end_date && ev.end_date !== ev.start_date ? `${start} – ${formatDate(ev.end_date, lang)}` : start;
 }
 
-const EventSheet = ({ event, onClose, t, lang }: { event: CulturalEventItem | null; onClose: () => void; t: TranslationKeys; lang: Language }) => {
+const EventSheet = ({ event, photo, onClose, t, lang }: { event: CulturalEventItem | null; photo: string | null; onClose: () => void; t: TranslationKeys; lang: Language }) => {
   const insets = useSafeAreaInsets();
   const when = event ? eventWhen(event, lang) : null;
   const setting = event?.setting ? t.detail.eventSetting[event.setting] : null;
@@ -668,15 +789,26 @@ const EventSheet = ({ event, onClose, t, lang }: { event: CulturalEventItem | nu
         {event && (
           <View style={[styles.modal, { paddingBottom: Math.max(insets.bottom, 20) + 8 }]}>
             <View style={styles.handle} />
-            <View style={styles.eventHead}>
-              <View style={[styles.rowIcon, { backgroundColor: Colors.sunPale, width: 48, height: 48, borderRadius: 24 }]}>
-                <Ionicons name="calendar" size={22} color={Colors.amber} />
-              </View>
-              <Text style={styles.eventTitle}>{event.name}</Text>
-              <TouchableOpacity onPress={onClose} hitSlop={10} accessibilityLabel={t.common.close}>
-                <Ionicons name="close" size={24} color={Colors.muted} />
+            <View style={styles.evHero}>
+              <CardArt photo={photo} text={`${event.name} ${event.description ?? ''}`} fallbackIcon="calendar" style={styles.evHeroImg} />
+              <LinearGradient colors={['transparent', 'rgba(5,32,38,0.5)']} style={styles.evShade} />
+              {event.start_date ? (
+                <View style={[styles.evDate, { width: 58, paddingVertical: 8 }]}>
+                  <Text style={[styles.evDay, { fontSize: 24, lineHeight: 26 }]}>{Number(event.start_date.split('-')[2])}</Text>
+                  <Text style={styles.evMonth}>{MONTHS[lang][Number(event.start_date.split('-')[1]) - 1]}</Text>
+                </View>
+              ) : null}
+              {eventSoon(event, t) && (
+                <View style={[styles.evSoon, { right: 56 }]}>
+                  <View style={styles.evSoonDot} />
+                  <Text style={styles.evSoonText}>{eventSoon(event, t)}</Text>
+                </View>
+              )}
+              <TouchableOpacity onPress={onClose} hitSlop={10} style={styles.evClose} accessibilityLabel={t.common.close}>
+                <Ionicons name="close" size={20} color="#fff" />
               </TouchableOpacity>
             </View>
+            <Text style={[styles.eventTitle, { marginTop: 16 }]}>{event.name}</Text>
 
             <View style={styles.eventFacts}>
               {when && <EventFact icon="calendar-outline" text={when} />}
@@ -731,7 +863,7 @@ const splitAuthor = (author?: string | null) => {
 };
 
 /** A Kel 3 story as a reading sheet: summary shows at once, then the full text from the story endpoint. */
-const StorySheet = ({ story, onClose, t }: { story: CulturalStoryItem | null; onClose: () => void; t: TranslationKeys }) => {
+const StorySheet = ({ story, photo, onClose, t }: { story: CulturalStoryItem | null; photo: string | null; onClose: () => void; t: TranslationKeys }) => {
   const insets = useSafeAreaInsets();
   const { height: winH } = useWindowDimensions();
   const [body, setBody] = useState<string | null>(null);
@@ -763,9 +895,16 @@ const StorySheet = ({ story, onClose, t }: { story: CulturalStoryItem | null; on
         <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
         {story && (
           <View style={styles.storySheet}>
-            <LinearGradient colors={[Colors.primary, Colors.teal]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.storyHero}>
-              <View style={styles.storyHandle} />
-              <Ionicons name="book" size={120} color="rgba(255,255,255,0.08)" style={styles.storyHeroArt} />
+            <View>
+            {photo ? <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} /> : null}
+            <LinearGradient
+              colors={photo ? ['rgba(0,63,77,0.35)', 'rgba(5,32,38,0.92)'] : [Colors.primary, Colors.teal]}
+              start={{ x: 0, y: 0 }}
+              end={photo ? { x: 0, y: 1 } : { x: 1, y: 1 }}
+              style={[styles.storyHero, photo && { paddingTop: 10, minHeight: 250, justifyContent: 'flex-end' }]}
+            >
+              <View style={[styles.storyHandle, photo && { position: 'absolute', top: 10, left: '50%', marginLeft: -20 }]} />
+              {!photo && <Ionicons name="book" size={120} color="rgba(255,255,255,0.08)" style={styles.storyHeroArt} />}
               <View style={styles.storyHeroTop}>
                 <View style={styles.storyChips}>
                   {type && (
@@ -795,9 +934,10 @@ const StorySheet = ({ story, onClose, t }: { story: CulturalStoryItem | null; on
                 </View>
               )}
             </LinearGradient>
+            </View>
 
             <ScrollView
-              style={{ maxHeight: winH * 0.5 }}
+              style={{ maxHeight: winH * (photo ? 0.42 : 0.5) }}
               contentContainerStyle={styles.storyBody}
               showsVerticalScrollIndicator={false}
             >
@@ -1232,6 +1372,35 @@ const styles = StyleSheet.create({
   eventFacts: { marginTop: 18, gap: 10 },
   eventFact: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   eventFactText: { flex: 1, fontSize: 14, color: Colors.ink, fontWeight: '500' },
+  cardRow: { gap: 12, paddingRight: 20, paddingBottom: 4 },
+  artBox: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  artBig: { position: 'absolute', right: -14, bottom: -16, transform: [{ rotate: '-14deg' }] },
+  evCard: { width: 248, borderRadius: 20, backgroundColor: Colors.surface, overflow: 'hidden', ...Shadow.card },
+  evImg: { width: '100%', height: 132 },
+  evShade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '55%' },
+  evDate: {
+    position: 'absolute', top: 10, left: 10, width: 48, paddingVertical: 6, borderRadius: 14,
+    backgroundColor: '#fff', alignItems: 'center', ...Shadow.card,
+  },
+  evDay: { fontSize: 20, lineHeight: 22, fontWeight: '800', color: Colors.ink },
+  evMonth: { fontSize: 11, fontWeight: '800', color: Colors.sun, letterSpacing: 0.6 },
+  evSoon: {
+    position: 'absolute', top: 10, right: 10, flexDirection: 'row', alignItems: 'center', gap: 5,
+    paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999, backgroundColor: Colors.lemon,
+  },
+  evSoonDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Colors.danger },
+  evSoonText: { fontSize: 11, fontWeight: '800', color: Colors.ink },
+  evSetting: { position: 'absolute', left: 10, bottom: 8, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  evSettingText: { fontSize: 11, fontWeight: '700', color: '#fff' },
+  evHero: { borderRadius: 20, overflow: 'hidden' },
+  evHeroImg: { width: '100%', height: 180 },
+  evClose: {
+    position: 'absolute', top: 10, right: 10, width: 34, height: 34, borderRadius: 17,
+    backgroundColor: 'rgba(5,32,38,0.45)', alignItems: 'center', justifyContent: 'center',
+  },
+  stCard: { width: 200, borderRadius: 20, backgroundColor: Colors.surface, overflow: 'hidden', ...Shadow.card },
+  stImg: { width: '100%', height: 112 },
+  stSummary: { fontSize: 12, lineHeight: 17, color: Colors.inkSoft },
   storySheet: { backgroundColor: Colors.background, borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: 'hidden' },
   storyHero: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 20, overflow: 'hidden' },
   storyHeroArt: { position: 'absolute', right: -18, bottom: -22, transform: [{ rotate: '-12deg' }] },
