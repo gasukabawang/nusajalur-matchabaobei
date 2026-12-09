@@ -1,28 +1,49 @@
 # NusaJalur — Jelajahi Warisan Budaya Bandung Sambil Berjalan Kaki
 
-> **Tugas 2 — II3160 Teknologi Sistem Terintegrasi (TST)**
+> **Backend Microservice & Aplikasi Mobile untuk Wisata Jalan Kaki Budaya-Kebugaran**
+> Tugas Besar Terintegrasi:
+> - **II3160 Teknologi Sistem Terintegrasi (TST)**: microservice di Set-Top Box (STB) & integrasi lintas kelompok
+> - **II3140 Pengembangan Aplikasi Web & Mobile (PWAM)**: aplikasi mobile React Native (Expo)
+>
 > Kelas K01 · Subdomain: `matchabaobei` · Base URL Publik: `https://matchabaobei.stei.fun/api/v1`
+> Program Studi Sistem dan Teknologi Informasi · STEI · Institut Teknologi Bandung · 2026
+
+---
+
+## 📌 Pitch
+
+> *"NusaJalur mengubah jalan kaki di Bandung jadi petualangan budaya: pilih rute yang dikurasi warga lokal, buka cerita sejarah dengan check-in GPS di tiap pos, dan dapatkan voucher dari UMKM di sepanjang jalan. Setiap tiket langsung menghidupi UMKM dan kurator lokal."*
+
+Tiga pilar NusaJalur:
+1. **Pariwisata & Budaya (Core):** rute jalan kaki bertema heritage, sejarah, arsitektur, kuliner, dan alam, disusun oleh kurator lokal lengkap dengan cerita yang hanya terbuka di lokasi.
+2. **Ekonomi Lokal (Core):** 70% dari setiap tiket dialokasikan ke UMKM mitra di sepanjang rute melalui voucher; 15% untuk kurator.
+3. **Kesehatan & Kebugaran (Supporting):** setiap rute terukur (jarak, langkah, kalori); data ini juga dibuka untuk kelompok kesehatan lewat API B2B.
 
 ---
 
 ## 📑 Daftar Isi
 
 1. [Gambaran Proyek](#gambaran-proyek)
-2. [Peran Pengguna: Penjelajah & Kurator](#peran-pengguna-penjelajah--kurator)
-3. [Aturan Bisnis Utama](#aturan-bisnis-utama)
-4. [Arsitektur Container & Infrastruktur STB](#arsitektur-container--infrastruktur-stb)
-5. [Struktur Direktori](#struktur-direktori)
-6. [Prasyarat](#prasyarat)
-7. [Cara Menjalankan (Lokal)](#cara-menjalankan-lokal)
-8. [Deploy & Update di STB Armbian (Produksi)](#deploy--update-di-stb-armbian-produksi)
-9. [Daftar Endpoint API](#daftar-endpoint-api)
-10. [Contoh Request & Response (curl)](#contoh-request--response-curl)
-11. [Integrasi dengan Kelompok Lain](#integrasi-dengan-kelompok-lain)
-12. [Cara Mendapatkan API Key (B2B)](#cara-mendapatkan-api-key-b2b)
-13. [Panduan Aplikasi Mobile (Expo)](#panduan-aplikasi-mobile-expo)
-14. [Kredensial Demo](#kredensial-demo)
-15. [Daftar Rute Budaya Bandung](#daftar-rute-budaya-bandung)
-16. [Lisensi](#lisensi)
+2. [Arsitektur Domain-Driven Design (DDD)](#arsitektur-domain-driven-design-ddd)
+3. [Peran Pengguna: Penjelajah & Kurator](#peran-pengguna-penjelajah--kurator)
+4. [Aturan Bisnis Utama](#aturan-bisnis-utama)
+5. [Autentikasi & Keamanan](#autentikasi--keamanan)
+6. [Arsitektur Container & Infrastruktur STB](#arsitektur-container--infrastruktur-stb)
+7. [Struktur Direktori](#struktur-direktori)
+8. [Prasyarat](#prasyarat)
+9. [Cara Menjalankan (Lokal)](#cara-menjalankan-lokal)
+10. [Deploy & Update di STB Armbian (Produksi)](#deploy--update-di-stb-armbian-produksi)
+11. [Daftar Endpoint API](#daftar-endpoint-api)
+12. [Contoh Request & Response (curl)](#contoh-request--response-curl)
+13. [Integrasi dengan Kelompok Lain](#integrasi-dengan-kelompok-lain)
+14. [Cara Mendapatkan API Key (B2B)](#cara-mendapatkan-api-key-b2b)
+15. [Panduan Aplikasi Mobile (Expo)](#panduan-aplikasi-mobile-expo)
+16. [Pengujian](#pengujian)
+17. [Build APK Android](#build-apk-android)
+18. [Kredensial Demo](#kredensial-demo)
+19. [Daftar Rute Budaya Bandung](#daftar-rute-budaya-bandung)
+20. [Checklist Deliverable](#checklist-deliverable)
+21. [Lisensi](#lisensi)
 
 ---
 
@@ -45,6 +66,86 @@
 | Mobile App | Expo SDK 58 / React Native 0.88 (TypeScript, dwibahasa ID/EN) |
 | Data eksternal | Open-Meteo (cuaca), API kelompok 1, 2, 3, foto Wikimedia Commons |
 | Target Arsitektur | `linux/arm64` (STB HG680P 2GB RAM, Armbian) |
+
+---
+
+## Arsitektur Domain-Driven Design (DDD)
+
+Sesuai dokumen DDD NusaJalur, **Core Subdomain** adalah **Trail Composer** serta **Proof-of-Visit & Pass Transaction**. Konteks lainnya mendukung kedua inti tersebut.
+
+```mermaid
+flowchart TD
+    subgraph External [Sistem Eksternal]
+        OM[Open-Meteo<br/>Cuaca]
+        K1[Kelompok 1<br/>Katalog Tempat]
+        K2[Kelompok 2<br/>Kesehatan & Bahaya]
+        K3[Kelompok 3<br/>Event Budaya]
+        WM[Wikimedia Commons<br/>Foto]
+    end
+
+    subgraph NusaJalur [Layanan NusaJalur]
+        Akun[Akun & Identitas<br/>Generic]
+        Composer[Trail Composer<br/>Core]
+        Pass[Pass Transaction<br/>Core]
+        Visit[Proof-of-Visit<br/>Core]
+        Context[Konteks Rute<br/>Supporting · ACL]
+        B2B[Layanan B2B<br/>Open Host Service]
+    end
+
+    OM -->|ACL| Context
+    K1 -->|ACL| Context
+    K2 -->|ACL| Context
+    K3 -->|ACL| Context
+    WM -->|relay| Context
+    Akun -->|peran penjelajah / kurator| Composer
+    Akun -->|peran| Pass
+    Composer -->|Trail, Waypoint, harga dasar| Pass
+    Context -->|risiko hujan, event, bahaya| Pass
+    Pass -->|Pass aktif hari ini| Visit
+    Visit -->|status COMPLETED, komisi| Composer
+    Composer -->|rute terukur & pos| B2B
+    B2B -.->|X-API-Key| Partner[Kelompok lain]
+```
+
+### 1. Trail Composer (Core)
+- **Aggregate Root:** `Trail` (entitas `Waypoint` di dalamnya), dimiliki oleh `Curator`.
+- **Invariants:**
+  1. Rute memiliki **3–10 pos**, masing-masing dengan cerita, UMKM mitra, promo, dan voucher.
+  2. Harga dasar rute **Rp15.000–25.000**.
+  3. Koordinat pos harus berada di **Bandung Raya**; radius check-in **20–150 m**.
+  4. Tema harus salah satu dari `heritage`, `kuliner`, `arsitektur`, `alam`, `sejarah`.
+  5. Hanya akun kurator yang dapat menerbitkan rute (`NOT_A_CURATOR`); rute langsung aktif di katalog.
+- **Code:** [`curator_service.py`](backend/app/application/curator_service.py), [`trail_service.py`](backend/app/application/trail_service.py)
+
+### 2. Pass Transaction (Core)
+- **Aggregate Root:** `Pass`.
+- **Invariants:**
+  1. Harga = harga dasar + Rp5.000 × jumlah pos; −20% pada 05:00–08:30; dikali *multiplier* event bila peluang hujan < 70%.
+  2. Alokasi **70% UMKM / 15% kurator / 15% platform**, dan jumlah ketiganya selalu sama dengan harga tiket.
+  3. Tanggal kunjungan tidak boleh lampau; jam yang sudah lewat hari ini tidak bisa dipesan.
+  4. Akun kurator tidak bisa membeli tiket.
+  5. Status: `ACTIVE` → `COMPLETED` (semua pos dikunjungi) atau `EXPIRED` (lewat tanggal kunjungan).
+- **Code:** [`pass_service.py`](backend/app/application/pass_service.py), [`pricing_service.py`](backend/app/application/pricing_service.py), [`utils.py`](backend/app/core/utils.py)
+
+### 3. Proof-of-Visit (Core)
+- **Entitas:** `Checkin` (bagian dari aggregate `Pass`).
+- **Invariants:**
+  1. Check-in valid bila jarak Haversine ke pos ≤ radius pos.
+  2. Pass hanya bisa dipakai **pada tanggal kunjungan (WIB)**.
+  3. Check-in idempoten: pos yang sama tidak dihitung dua kali.
+  4. Cerita sejarah dan voucher UMKM baru terbuka setelah check-in valid.
+
+### 4. Konteks Rute (Supporting · Anti-Corruption Layer)
+- Menerjemahkan data Open-Meteo dan kelompok 1/2/3 ke model NusaJalur (`RainRiskInfo`, `EventDemandInfo`, bahaya, tempat sekitar).
+- Panggilan dibatasi **timeout 4 detik**, hasilnya di-cache; bila gagal dipakai cache atau nilai cadangan, sehingga pembelian tiket tidak pernah terhenti karena partner.
+- **Code:** [`integration_service.py`](backend/app/application/integration_service.py)
+
+### 5. Akun & Identitas (Generic)
+- **Aggregate Root:** `User` (opsional terhubung ke `Curator`).
+- **Invariants:** email unik, password di-hash bcrypt, JWT untuk aplikasi; satu akun kurator terhubung ke tepat satu profil kurator.
+
+### 6. Layanan B2B (Open Host Service)
+- Endpoint `/public/*` dengan `X-API-Key` menyajikan pos & UMKM terdekat dan rute terukur untuk kelompok lain, dengan bahasa publik yang stabil (*Published Language*).
 
 ---
 
@@ -82,6 +183,20 @@ Tab: **Beranda · Rute saya · Profil**
 | **Jadwal** | Tidak bisa memesan tanggal lampau atau jam yang sudah lewat hari ini (`VISIT_DATE_IN_PAST`, `VISIT_TIME_PASSED`) |
 | **Check-in GPS** | Valid bila jarak Haversine ke pos ≤ radius pos (20–150 m) |
 | **Akun kurator** | Tidak bisa membeli tiket (`CURATOR_CANNOT_BUY`) |
+
+---
+
+## Autentikasi & Keamanan
+
+| Pengakses | Mekanisme | Keterangan |
+|-----------|-----------|------------|
+| Aplikasi mobile | `Authorization: Bearer <JWT>` | Didapat dari `/auth/login` atau `/auth/register`; password di-hash bcrypt |
+| Kelompok lain (server-to-server) | `X-API-Key: <key>` | Key disimpan sebagai hash SHA-256; key salah → `403 INVALID_API_KEY` |
+| Endpoint publik | Rate limit Nginx | 60 req/menit per IP asli (`CF-Connecting-IP`); 300 req/menit khusus `/media/` |
+
+- Peran dibedakan lewat `curator_id` pada akun: kurator hanya bisa mengakses `/curator/*` dan tidak bisa membeli tiket.
+- API key kelompok partner hanya ada di `.env` server, tidak pernah dikirim ke aplikasi.
+- Hanya path `/api/*` yang diekspos ke internet lewat Cloudflare Tunnel.
 
 ---
 
@@ -502,17 +617,82 @@ API key untuk integrasi server-to-server antar kelompok.
 ```bash
 cd mobile
 npm install
-npx expo start
+npx expo start            # atau: npx expo start --tunnel  (HP & laptop beda jaringan)
+```
+- **Android:** buka Expo Go → *Scan QR code*.
+- **iOS:** buka Kamera → arahkan ke QR code → buka di Expo Go.
+
+### Navigasi (Stack + Bottom Tab)
+- **Stack sebelum login:** Welcome → Auth (Masuk / Daftar).
+- **Tab penjelajah:** Jelajah · Tiket · Profil.
+- **Tab kurator:** Beranda · Rute saya · Profil.
+- **Stack setelah login:** TrailDetail, Checkin, CuratorNewTrail.
+
+### Layar aplikasi
+1. **Welcome & Auth:** validasi form (kolom wajib di aplikasi; email valid & password ≥ 6 karakter dicek server, pesannya diterjemahkan), pilihan peran *Penjelajah / Kurator lokal*, tombol login cepat **Demo pengguna** dan **Demo kurator**, serta pemilih bahasa & server.
+2. **Jelajah (Home):** pencarian rute, filter tema, kartu "Rute di dekatmu" berbasis lokasi, daftar rute dengan foto.
+3. **Detail rute:** fakta rute (jarak, durasi, kalori, langkah), cuaca hari kunjungan, urutan pos beserta jarak antar-pos, info kurator, voucher UMKM, tab *Sekitar* (tempat & event, Kel 1/3) dan *Keamanan* (apotek & bahaya, Kel 2), tombol Google Maps, serta sheet pemesanan dengan pilihan tanggal & jam.
+4. **Check-in:** daftar pos, verifikasi GPS, cerita & voucher yang terbuka, navigasi ke pos berikutnya; pass di luar tanggal kunjungan diberi keterangan dan tombol check-in disembunyikan.
+5. **Tiket saya:** tab Aktif / Selesai; pass kedaluwarsa masuk tab Selesai dengan label *Kedaluwarsa*.
+6. **Profil penjelajah:** total langkah & kalori, jumlah tiket & rute selesai, edit profil & password, bahasa, server.
+7. **Beranda kurator:** komisi bulan ini & total, statistik, rute terlaris, aktivitas terbaru.
+8. **Rute saya:** performa tiap rute dan tombol rute baru.
+9. **Buat rute baru:** form rute & 3–10 pos, tombol "Pakai lokasiku", isi data demo, pratinjau pembagian hasil tiket.
+10. **Profil kurator:** profil publik & bio, cara pembayaran 70/15/15, panduan kurator.
+
+### Pengaturan
+- **Bahasa:** ID/EN, termasuk pesan error dari server.
+- **Server backend:** Profil → Server.
+  - **Produksi (default):** `https://matchabaobei.stei.fun/api/v1`
+  - **Lokal:** `http://localhost:8000/api/v1`
+  - **LAN / custom:** alamat IP laptop, mis. `http://192.168.x.x:8000/api/v1`
+- Tombol bulat bergambar gerigi yang melayang di layar adalah alat developer **Expo Go**, bukan bagian dari aplikasi.
+
+---
+
+## Pengujian
+
+Skrip [`backend/scripts/test_api.py`](backend/scripts/test_api.py) menguji endpoint dan invariant domain dari ujung ke ujung. Jalankan pada **database sementara** karena tes membuat akun, tiket, dan rute:
+
+```bash
+cd backend
+export DATABASE_URL=sqlite:///./data/test.db      # PowerShell: $env:DATABASE_URL="sqlite:///./data/test.db"
+python scripts/seed.py
+python scripts/test_api.py
 ```
 
-- **Login cepat:** di layar Masuk ada tombol **Demo pengguna** dan **Demo kurator**.
-- **Daftar:** pilih *Penjelajah* atau *Kurator lokal*.
-- **Bahasa:** ID/EN, bisa diganti di layar Masuk atau Profil. Semua teks, termasuk pesan error dari server, ikut bahasa yang dipilih.
-- **Server backend:** Profil → Server.
-  - **Produksi:** `https://matchabaobei.stei.fun/api/v1`
-  - **Lokal:** `http://localhost:8000/api/v1`
-  - **LAN / custom:** isi alamat IP laptop, mis. `http://192.168.x.x:8000/api/v1`
-- Tombol bulat bergambar gerigi yang melayang di layar adalah alat developer **Expo Go**, bukan bagian dari aplikasi.
+**Hasil terakhir: 27/27 lulus.**
+
+| ID | Konteks | Yang diuji | Hasil yang diharapkan |
+|----|---------|------------|-----------------------|
+| T01–T04 | Akun | Health, login penjelajah & kurator demo, daftar `as_curator` | 200/201, `curator_id` sesuai peran |
+| T05–T07 | Trail Composer | Katalog 20 rute, urutan terdekat (Haversine), detail pos | Braga terdekat dari Asia Afrika |
+| T08–T09 | Pass Transaction | Rumus harga & diskon off-peak | subtotal = dasar + Rp5.000 × pos; −20% hanya 05:00–08:30 |
+| T10 | Pass Transaction | Bagi hasil | 70/15/15 dan jumlahnya = harga tiket |
+| T11 | Pass Transaction | Tanggal lampau | `VISIT_DATE_IN_PAST` |
+| T12 | Pass Transaction | Kurator membeli | `403 CURATOR_CANNOT_BUY` |
+| T13–T14 | Proof-of-Visit | Check-in jauh vs tepat di pos | `CHECKIN_OUT_OF_RANGE` vs cerita & voucher terbuka |
+| T15–T17 | Proof-of-Visit | Pass besok, pass kemarin, riwayat | `PASS_NOT_YET_VALID`, `PASS_EXPIRED`, status `EXPIRED` |
+| T18–T19 | Trail Composer | Dasbor kurator; akses oleh penjelajah | Komisi & aktivitas terisi; `NOT_A_CURATOR` |
+| T20–T24 | Trail Composer | Terbitkan rute, rute tampil, validasi harga & jumlah pos, edit bio | `trail-c-…` dibuat; 422 untuk data tidak valid |
+| T25–T26 | Layanan B2B | `destinations-nearby`, `measured-trails` dengan `X-API-Key` | 200 dengan data |
+| T27 | Semua | Format error 401/403/404/422 | `{"error": {"code", "message"}}` |
+
+Selain itu, kontrak API dapat dicoba langsung lewat **Swagger UI** (`/api/docs`) dan [`openapi.yaml`](openapi.yaml) bisa di-*import* ke Postman (*Import → File → openapi.yaml*).
+
+---
+
+## Build APK Android
+
+Konfigurasi build ada di [`mobile/eas.json`](mobile/eas.json): profil `preview` menghasilkan file **APK**, `production` menghasilkan AAB untuk Play Store.
+
+```bash
+cd mobile
+npx eas-cli@latest login
+npx eas-cli@latest build -p android --profile preview
+```
+
+Unduh APK dari link yang muncul di terminal (atau dashboard expo.dev). APK otomatis terhubung ke server produksi `https://matchabaobei.stei.fun/api/v1`.
 
 ---
 

@@ -1,176 +1,235 @@
+"""
+Uji end-to-end endpoint & invariant domain NusaJalur.
+
+Jalankan pada database sementara (tes ini membuat akun, tiket, dan rute baru):
+
+    DATABASE_URL=sqlite:///./data/test.db python scripts/seed.py
+    DATABASE_URL=sqlite:///./data/test.db python scripts/test_api.py
+
+Panggilan ke API kelompok lain (cuaca, event, bahaya) tetap berjalan; bila tidak terjangkau,
+backend memakai nilai cadangan sehingga tes tidak bergantung pada partner.
+"""
 import sys
+import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 backend_dir = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(backend_dir))
 
-from app.main import app
+from app.main import app  # noqa: E402
+from app.domain.models import Pass  # noqa: E402
+from app.infrastructure.database import SessionLocal  # noqa: E402
 
-client = TestClient(app)
+WIB = timezone(timedelta(hours=7))
+B2B_KEY = "nj_live_matchabaobei_tst2026_secret_key"
+TRAIL_ID = "trail-braga-heritage"
+results = []
+
+
+def ok(tag: str, text: str):
+    results.append(tag)
+    print(f"[PASS] {tag} {text}")
+
+
+def bearer(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def error_code(res) -> str:
+    return res.json()["error"]["code"]
 
 
 def test_suite():
-    print("=== MULAI PENGUJIAN ENDPOINT NUSAJALUR ===")
+    client = TestClient(app)
+    today = datetime.now(WIB).date()
+    tomorrow = today + timedelta(days=1)
+    print("=== MULAI PENGUJIAN NUSAJALUR ===\n")
 
-    # 1. GET /api/v1/health
+    # ---------------------------------------------------------------- Akun
     res = client.get("/api/v1/health")
-    assert res.status_code == 200, f"Health check failed: {res.text}"
-    assert res.json() == {"status": "ok"}, f"Health response invalid: {res.json()}"
-    print("[PASS] 1. GET /api/v1/health -> 200 OK {'status': 'ok'}")
+    assert res.status_code == 200 and res.json() == {"status": "ok"}
+    ok("T01", "GET /health -> 200")
 
-    # 2. POST /api/v1/auth/login (Demo account)
     res = client.post("/api/v1/auth/login", json={"email": "demo@nusajalur.id", "password": "demo1234"})
-    assert res.status_code == 200, f"Login failed: {res.text}"
-    data = res.json()
-    assert "access_token" in data
-    token = data["access_token"]
-    headers = {"Authorization": f"Bearer {token}"}
-    print("[PASS] 2. POST /api/v1/auth/login -> 200 OK (JWT Bearer Token issued)")
+    assert res.status_code == 200 and res.json()["user"]["curator_id"] is None
+    user = bearer(res.json()["access_token"])
+    ok("T02", "Login penjelajah demo -> JWT, curator_id null")
 
-    # 3. GET /api/v1/trails (JWT required)
-    res = client.get("/api/v1/trails", headers=headers)
-    assert res.status_code == 200
-    trails_data = res.json()
-    assert trails_data["total"] >= 11
-    print(f"[PASS] 3. GET /api/v1/trails -> 200 OK (Total {trails_data['total']} trails retrieved across Bandung & Jakarta)")
+    res = client.post("/api/v1/auth/login", json={"email": "kurator@nusajalur.id", "password": "kurator1234"})
+    assert res.status_code == 200 and res.json()["user"]["curator_id"] == "cur-ridwan-heritage"
+    curator = bearer(res.json()["access_token"])
+    ok("T03", "Login kurator demo -> JWT, curator_id terisi")
 
-    # 3b. GET /api/v1/trails with filter & lat/lon (Bandung)
-    res = client.get("/api/v1/trails?city=Bandung&theme=heritage&lat=-6.921132&lon=107.609653", headers=headers)
-    assert res.status_code == 200
-    filtered_trails = res.json()
-    first_trail = filtered_trails["trails"][0]
-    assert first_trail["distance_from_user_km"] is not None
-    assert first_trail["city"] == "Bandung"
-    print(f"[PASS] 3b. GET /api/v1/trails (filter city=Bandung & Haversine) -> nearest: {first_trail['title']} ({first_trail['distance_from_user_km']} km)")
-
-    # 3c. GET /api/v1/trails with filter city=Jakarta
-    res = client.get("/api/v1/trails?city=Jakarta&lat=-6.1352&lon=106.8133", headers=headers)
-    assert res.status_code == 200
-    jkt_trails = res.json()
-    assert jkt_trails["total"] >= 5
-    assert jkt_trails["trails"][0]["city"] == "Jakarta"
-    print(f"[PASS] 3c. GET /api/v1/trails (filter city=Jakarta) -> {jkt_trails['total']} Jakarta trails found")
-
-    # 4. GET /api/v1/trails/{trail_id}
-    trail_id = "trail-braga-heritage"
-    res = client.get(f"/api/v1/trails/{trail_id}", headers=headers)
-    assert res.status_code == 200
-    trail_detail = res.json()
-    assert len(trail_detail["waypoints"]) == 4
-    print(f"[PASS] 4. GET /api/v1/trails/{trail_id} -> 200 OK ({len(trail_detail['waypoints'])} waypoints)")
-
-    # 5. GET /api/v1/trails/{trail_id}/pricing
-    res = client.get(f"/api/v1/trails/{trail_id}/pricing?visit_time=07:00", headers=headers)
-    assert res.status_code == 200
-    pricing = res.json()
-    assert pricing["is_off_peak"] is True
-    assert pricing["discount_percentage"] == 20
-    print(f"[PASS] 5. GET /api/v1/trails/{trail_id}/pricing -> 200 OK (Off-peak: {pricing['final_price_idr']} IDR, 20% discount applied)")
-
-    # 6. POST /api/v1/passes (Buy Digital Pass)
+    email = f"kurator-{uuid.uuid4().hex[:8]}@test.id"
     res = client.post(
-        "/api/v1/passes",
-        headers=headers,
-        json={"trail_id": trail_id, "visit_time": "07:30"},
+        "/api/v1/auth/register",
+        json={"email": email, "password": "rahasia123", "full_name": "Kurator Uji", "as_curator": True},
     )
+    assert res.status_code == 201 and res.json()["user"]["curator_id"]
+    new_curator = bearer(res.json()["access_token"])
+    ok("T04", "Daftar dengan as_curator=true -> profil kurator dibuat")
+
+    # ---------------------------------------------------------------- Katalog & harga
+    res = client.get("/api/v1/trails", headers=user)
+    assert res.status_code == 200 and res.json()["total"] >= 20
+    ok("T05", f"GET /trails -> {res.json()['total']} rute")
+
+    res = client.get(f"/api/v1/trails?city=Bandung&lat=-6.921132&lon=107.609653", headers=user)
+    nearest = res.json()["trails"][0]
+    assert nearest["id"] == TRAIL_ID and nearest["distance_from_user_km"] < 0.1
+    ok("T06", "Filter lokasi (Haversine) -> rute terdekat Braga di urutan pertama")
+
+    res = client.get(f"/api/v1/trails/{TRAIL_ID}", headers=user)
+    detail = res.json()
+    n = len(detail["waypoints"])
+    assert res.status_code == 200 and n == 4
+    ok("T07", f"GET /trails/{TRAIL_ID} -> {n} pos")
+
+    res = client.get(f"/api/v1/trails/{TRAIL_ID}/pricing?visit_time=07:00", headers=user)
+    p = res.json()
+    assert p["subtotal_idr"] == detail["price_idr"] + 5000 * n
+    assert p["is_off_peak"] and p["discount_percentage"] == 20
+    assert p["discount_amount_idr"] == p["subtotal_idr"] * 20 // 100
+    ok("T08", f"Harga = dasar + Rp5.000 x pos, off-peak -20% (subtotal {p['subtotal_idr']})")
+
+    res = client.get(f"/api/v1/trails/{TRAIL_ID}/pricing?visit_time=10:00", headers=user)
+    assert res.json()["is_off_peak"] is False and res.json()["discount_percentage"] == 0
+    ok("T09", "Jam 10:00 bukan off-peak -> tanpa diskon")
+
+    # ---------------------------------------------------------------- Pass
+    res = client.post("/api/v1/passes", headers=user, json={"trail_id": TRAIL_ID, "visit_time": "07:30"})
     assert res.status_code == 201
-    pass_data = res.json()
-    pass_id = pass_data["id"]
-    alloc = pass_data["allocation"]
-    assert alloc["umkm_allocation_idr"] > 0
-    assert alloc["curator_allocation_idr"] > 0
-    assert alloc["platform_fee_idr"] > 0
-    print(f"[PASS] 6. POST /api/v1/passes -> 201 Created (Pass ID: {pass_id}, Split: UMKM {alloc['umkm_allocation_idr']} IDR, Curator {alloc['curator_allocation_idr']} IDR, Platform {alloc['platform_fee_idr']} IDR)")
+    today_pass = res.json()
+    a = today_pass["allocation"]
+    assert a["umkm_allocation_idr"] + a["curator_allocation_idr"] + a["platform_fee_idr"] == a["total_price_idr"]
+    assert a["umkm_allocation_idr"] == round(a["total_price_idr"] * 0.70)
+    ok("T10", f"Beli pass -> bagi hasil 70/15/15 = {a['umkm_allocation_idr']}/{a['curator_allocation_idr']}/{a['platform_fee_idr']}")
 
-    # 7a. POST /api/v1/passes/{pass_id}/checkins (Out-of-range error test)
-    # Coordinate far away in Jakarta (-6.2088, 106.8456)
     res = client.post(
-        f"/api/v1/passes/{pass_id}/checkins",
-        headers=headers,
-        json={"waypoint_id": "wp-braga-01", "user_lat": -6.2088, "user_lon": 106.8456},
+        "/api/v1/passes", headers=user,
+        json={"trail_id": TRAIL_ID, "visit_date": (today - timedelta(days=1)).isoformat(), "visit_time": "09:00"},
     )
-    assert res.status_code == 400
-    err = res.json()
-    assert "error" in err
-    assert err["error"]["code"] == "CHECKIN_OUT_OF_RANGE"
-    print(f"[PASS] 7a. Checkin Out-of-Range -> 400 Bad Request ({err['error']['code']}: {err['error']['message']})")
+    assert res.status_code == 400 and error_code(res) == "VISIT_DATE_IN_PAST"
+    ok("T11", "Tanggal kunjungan lampau ditolak -> VISIT_DATE_IN_PAST")
 
-    # 7b. POST /api/v1/passes/{pass_id}/checkins (Valid GPS within 50m of Gedung Merdeka)
-    res = client.post(
-        f"/api/v1/passes/{pass_id}/checkins",
-        headers=headers,
-        json={"waypoint_id": "wp-braga-01", "user_lat": -6.921130, "user_lon": 107.609650},
-    )
+    res = client.post("/api/v1/passes", headers=curator, json={"trail_id": TRAIL_ID, "visit_time": "09:00"})
+    assert res.status_code == 403 and error_code(res) == "CURATOR_CANNOT_BUY"
+    ok("T12", "Akun kurator tidak bisa membeli -> CURATOR_CANNOT_BUY")
+
+    # ---------------------------------------------------------------- Check-in (Proof-of-Visit)
+    pid = today_pass["id"]
+    res = client.post(f"/api/v1/passes/{pid}/checkins", headers=user,
+                      json={"waypoint_id": "wp-braga-01", "user_lat": -6.2088, "user_lon": 106.8456})
+    assert res.status_code == 400 and error_code(res) == "CHECKIN_OUT_OF_RANGE"
+    ok("T13", "Check-in di luar radius -> CHECKIN_OUT_OF_RANGE")
+
+    wp = detail["waypoints"][0]
+    res = client.post(f"/api/v1/passes/{pid}/checkins", headers=user,
+                      json={"waypoint_id": wp["id"], "user_lat": wp["lat"], "user_lon": wp["lon"]})
+    c = res.json()
+    assert res.status_code == 200 and c["is_valid"] and c["story_text"] and c["voucher_code"]
+    ok("T14", f"Check-in tepat di pos -> cerita & voucher {c['voucher_code']} terbuka")
+
+    res = client.post("/api/v1/passes", headers=user,
+                      json={"trail_id": TRAIL_ID, "visit_date": tomorrow.isoformat(), "visit_time": "09:00"})
+    future_id = res.json()["id"]
+    res = client.post(f"/api/v1/passes/{future_id}/checkins", headers=user,
+                      json={"waypoint_id": wp["id"], "user_lat": wp["lat"], "user_lon": wp["lon"]})
+    assert res.status_code == 400 and error_code(res) == "PASS_NOT_YET_VALID"
+    ok("T15", "Pass untuk besok belum bisa dipakai -> PASS_NOT_YET_VALID")
+
+    # Mundurkan tanggal kunjungan pass tadi ke kemarin untuk menguji kedaluwarsa.
+    db = SessionLocal()
+    try:
+        row = db.query(Pass).filter(Pass.id == future_id).first()
+        row.visit_date = datetime.combine(today - timedelta(days=1), datetime.min.time())
+        db.commit()
+    finally:
+        db.close()
+    res = client.post(f"/api/v1/passes/{future_id}/checkins", headers=user,
+                      json={"waypoint_id": wp["id"], "user_lat": wp["lat"], "user_lon": wp["lon"]})
+    assert res.status_code == 400 and error_code(res) == "PASS_EXPIRED"
+    ok("T16", "Pass lewat tanggal kunjungan -> PASS_EXPIRED")
+
+    res = client.get("/api/v1/users/me/trips", headers=user)
+    trips = res.json()
+    assert res.status_code == 200 and trips["total_passes_purchased"] >= 2
+    statuses = {p["id"]: p["status"] for p in trips["passes"]}
+    assert statuses[future_id] == "EXPIRED", statuses[future_id]
+    ok("T17", f"Riwayat trip -> {trips['total_passes_purchased']} tiket, pass lewat tanggal berstatus EXPIRED")
+
+    # ---------------------------------------------------------------- Trail Composer (kurator)
+    res = client.get("/api/v1/curator/me", headers=curator)
+    d = res.json()
+    assert res.status_code == 200 and d["trails_count"] >= 1 and d["passes_sold"] >= 2
+    assert d["commission_idr"] >= a["curator_allocation_idr"] and d["recent_activity"]
+    ok("T18", f"Dasbor kurator -> {d['trails_count']} rute, {d['passes_sold']} tiket, komisi Rp{d['commission_idr']}")
+
+    res = client.get("/api/v1/curator/me", headers=user)
+    assert res.status_code == 403 and error_code(res) == "NOT_A_CURATOR"
+    ok("T19", "Penjelajah membuka dasbor kurator -> NOT_A_CURATOR")
+
+    stops = [
+        {"name": f"Pos Uji {i}", "category": "heritage", "description": "Deskripsi pos uji coba.",
+         "lat": -6.9175 - i * 0.001, "lon": 107.6000, "radius_m": 50,
+         "story_text": "Cerita sejarah singkat untuk pos uji coba ini.", "umkm_name": f"UMKM Uji {i}",
+         "promo_teaser": "Diskon 10%", "voucher_desc": "Diskon 10% untuk semua menu."}
+        for i in range(3)
+    ]
+    payload = {"title": "Rute Uji Otomatis", "theme": "heritage",
+               "description": "Rute contoh yang dibuat oleh skrip pengujian.",
+               "distance_km": 1.2, "est_duration_min": 30, "est_kcal": 80, "price_idr": 18000, "waypoints": stops}
+    res = client.post("/api/v1/curator/trails", headers=new_curator, json=payload)
+    assert res.status_code == 201 and res.json()["id"].startswith("trail-c-")
+    new_id = res.json()["id"]
+    assert len(res.json()["waypoints"]) == 3
+    ok("T20", f"Kurator baru menerbitkan rute -> {new_id}")
+
+    res = client.get(f"/api/v1/trails/{new_id}", headers=user)
     assert res.status_code == 200
-    checkin_data = res.json()
-    assert checkin_data["is_valid"] is True
-    assert checkin_data["story_text"] != ""
-    assert checkin_data["voucher_code"] == "ROTIHERITAGE10"
-    print(f"[PASS] 7b. Checkin Valid GPS -> 200 OK (Story & Voucher '{checkin_data['voucher_code']}' unlocked)")
+    ok("T21", "Rute baru langsung bisa dibuka penjelajah")
 
-    # 8. GET /api/v1/users/me/trips
-    res = client.get("/api/v1/users/me/trips", headers=headers)
-    assert res.status_code == 200
-    trips_data = res.json()
-    assert trips_data["total_passes_purchased"] >= 1
-    assert trips_data["total_steps_achieved"] > 0
-    print(f"[PASS] 8. GET /api/v1/users/me/trips -> 200 OK ({trips_data['total_passes_purchased']} passes, {trips_data['total_steps_achieved']} steps, {trips_data['total_kcal_burned']} kcal)")
-
-    # 9. GET /api/v1/public/destinations-nearby (X-API-Key)
-    b2b_key = "nj_live_matchabaobei_tst2026_secret_key"
-    res = client.get(
-        "/api/v1/public/destinations-nearby?lat=-6.9211&lon=107.6096&radius_m=1000",
-        headers={"X-API-Key": b2b_key},
-    )
-    assert res.status_code == 200
-    nearby = res.json()
-    assert nearby["total_found"] > 0
-    print(f"[PASS] 9. GET /api/v1/public/destinations-nearby (Bandung) -> 200 OK ({nearby['total_found']} nearby points found)")
-
-    # 9b. GET /api/v1/public/destinations-nearby (Jakarta Kota Tua)
-    res_jkt = client.get(
-        "/api/v1/public/destinations-nearby?lat=-6.1352&lon=106.8133&radius_m=1500",
-        headers={"X-API-Key": b2b_key},
-    )
-    assert res_jkt.status_code == 200
-    nearby_jkt = res_jkt.json()
-    assert nearby_jkt["total_found"] > 0
-    print(f"[PASS] 9b. GET /api/v1/public/destinations-nearby (Jakarta Kota Tua) -> 200 OK ({nearby_jkt['total_found']} nearby points found)")
-
-    # 10. GET /api/v1/public/measured-trails (X-API-Key)
-    res = client.get(
-        "/api/v1/public/measured-trails?min_kcal=150&max_kcal=350",
-        headers={"X-API-Key": b2b_key},
-    )
-    assert res.status_code == 200
-    measured = res.json()
-    assert measured["total_trails"] > 0
-    print(f"[PASS] 10. GET /api/v1/public/measured-trails -> 200 OK ({measured['total_trails']} measured trails)")
-
-    # 11. Error handling format tests (401, 403, 404, 422)
-    # Test 401: No token
-    res = client.get("/api/v1/trails")
-    assert res.status_code == 401
-    assert "error" in res.json() and res.json()["error"]["code"] == "MISSING_TOKEN"
-
-    # Test 403: Bad API key
-    res = client.get("/api/v1/public/destinations-nearby?lat=-6.9&lon=107.6", headers={"X-API-Key": "wrong_key"})
-    assert res.status_code == 403
-    assert "error" in res.json() and res.json()["error"]["code"] == "INVALID_API_KEY"
-
-    # Test 404: Not found
-    res = client.get("/api/v1/trails/trail-tidak-ada", headers=headers)
-    assert res.status_code == 404
-    assert "error" in res.json() and res.json()["error"]["code"] == "TRAIL_NOT_FOUND"
-
-    # Test 422: Validation error
-    res = client.post("/api/v1/auth/register", json={"email": "invalid-email", "password": "123"})
+    bad = dict(payload, price_idr=30000)
+    res = client.post("/api/v1/curator/trails", headers=new_curator, json=bad)
     assert res.status_code == 422
-    assert "error" in res.json() and res.json()["error"]["code"] == "VALIDATION_ERROR"
+    bad = dict(payload, waypoints=stops[:2])
+    res = client.post("/api/v1/curator/trails", headers=new_curator, json=bad)
+    assert res.status_code == 422
+    ok("T22", "Harga dasar > Rp25.000 atau < 3 pos ditolak -> 422")
 
-    print("[PASS] 11. Error Responses (400, 401, 403, 404, 422) all adhere to {'error': {'code': '...', 'message': '...'}}")
-    print("\n=== SEMUA TEST BERHASIL 100%! ===")
+    res = client.post("/api/v1/curator/trails", headers=user, json=payload)
+    assert res.status_code == 403 and error_code(res) == "NOT_A_CURATOR"
+    ok("T23", "Penjelajah tidak bisa menerbitkan rute -> NOT_A_CURATOR")
+
+    res = client.patch("/api/v1/curator/me", headers=new_curator, json={"bio": "Pemandu jalan kaki kota Bandung."})
+    assert res.status_code == 200 and res.json()["bio"] == "Pemandu jalan kaki kota Bandung."
+    ok("T24", "PATCH /curator/me -> bio kurator diperbarui")
+
+    # ---------------------------------------------------------------- B2B (X-API-Key)
+    res = client.get("/api/v1/public/destinations-nearby?lat=-6.9211&lon=107.6096&radius_m=1000",
+                     headers={"X-API-Key": B2B_KEY})
+    assert res.status_code == 200 and res.json()["total_found"] > 0
+    ok("T25", f"B2B destinations-nearby -> {res.json()['total_found']} titik")
+
+    res = client.get("/api/v1/public/measured-trails?min_kcal=150&max_kcal=350", headers={"X-API-Key": B2B_KEY})
+    assert res.status_code == 200 and res.json()["total_trails"] > 0
+    ok("T26", f"B2B measured-trails -> {res.json()['total_trails']} rute")
+
+    # ---------------------------------------------------------------- Format error
+    res = client.get("/api/v1/trails")
+    assert res.status_code == 401 and error_code(res) == "MISSING_TOKEN"
+    res = client.get("/api/v1/public/destinations-nearby?lat=-6.9&lon=107.6", headers={"X-API-Key": "salah"})
+    assert res.status_code == 403 and error_code(res) == "INVALID_API_KEY"
+    res = client.get("/api/v1/trails/trail-tidak-ada", headers=user)
+    assert res.status_code == 404 and error_code(res) == "TRAIL_NOT_FOUND"
+    res = client.post("/api/v1/auth/register", json={"email": "bukan-email", "password": "123"})
+    assert res.status_code == 422 and error_code(res) == "VALIDATION_ERROR"
+    ok("T27", "Error 401/403/404/422 memakai format {'error': {'code', 'message'}}")
+
+    print(f"\n=== {len(results)}/{len(results)} TES BERHASIL ===")
 
 
 if __name__ == "__main__":
