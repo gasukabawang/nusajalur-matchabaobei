@@ -63,6 +63,12 @@ class PassService:
                 message=f"Rute dengan ID '{req.trail_id}' tidak ditemukan.",
             )
 
+        if trail.status != "ACTIVE":
+            raise BadRequestException(
+                code="TRAIL_INACTIVE",
+                message="Rute ini sedang dinonaktifkan kuratornya dan belum bisa dipesan.",
+            )
+
         num_waypoints = len(trail.waypoints)
         pricing = calculate_dynamic_pricing(
             base_trail_price=trail.price_idr,

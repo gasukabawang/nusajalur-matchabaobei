@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -25,6 +25,9 @@ type StopForm = {
   umkm_name: string;
   promo_teaser: string;
   voucher_desc: string;
+  // Kept from the saved trail when editing.
+  radius?: number;
+  category?: string;
 };
 
 const emptyStop = (): StopForm => ({
@@ -89,10 +92,14 @@ const DEMO = {
 
 const toNum = (s: string) => Number(s.replace(',', '.'));
 
-export const CuratorNewTrailScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
+/** Create a trail, or edit one when opened with `{ trailId }`. */
+export const CuratorNewTrailScreen: React.FC<{ navigation: any; route?: any }> = ({ navigation, route }) => {
   const { t, language } = useLanguage();
   const c = t.curator;
   const insets = useSafeAreaInsets();
+  const editId: string | undefined = route?.params?.trailId;
+  const [loadingEdit, setLoadingEdit] = useState(!!editId);
+  const [stopsLocked, setStopsLocked] = useState(false);
 
   const [title, setTitle] = useState('');
   const [theme, setTheme] = useState('heritage');
@@ -107,6 +114,39 @@ export const CuratorNewTrailScreen: React.FC<{ navigation: any }> = ({ navigatio
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [published, setPublished] = useState<Trail | null>(null);
+
+  useEffect(() => {
+    if (!editId) return;
+    apiService
+      .getCuratorTrail(editId)
+      .then((tr) => {
+        setTitle(tr.title);
+        setTheme(tr.theme);
+        setDescription(tr.description);
+        setDistrict(tr.district_code ?? '');
+        setDistance(String(tr.distance_km));
+        setDuration(String(tr.est_duration_min));
+        setKcal(String(tr.est_kcal));
+        setPrice(String(tr.price_idr));
+        setStops(
+          tr.waypoints.map((w) => ({
+            name: w.name,
+            description: w.description,
+            lat: String(w.lat),
+            lon: String(w.lon),
+            story_text: w.story_text,
+            umkm_name: w.umkm_name,
+            promo_teaser: w.promo_teaser,
+            voucher_desc: w.voucher_desc,
+            radius: w.radius_m,
+            category: w.category,
+          })),
+        );
+        setStopsLocked(tr.stops_locked);
+      })
+      .catch((err) => setError(errorText(err, t, language, t.common.error)))
+      .finally(() => setLoadingEdit(false));
+  }, [editId]);
 
   const fillDemo = () => {
     setTitle(DEMO.title);
@@ -179,11 +219,11 @@ export const CuratorNewTrailScreen: React.FC<{ navigation: any }> = ({ navigatio
       price_idr: priceNum,
       waypoints: stops.map((s) => ({
         name: s.name.trim(),
-        category: theme === 'kuliner' ? 'kuliner' : theme === 'alam' ? 'alam' : 'heritage',
+        category: s.category ?? (theme === 'kuliner' ? 'kuliner' : theme === 'alam' ? 'alam' : 'heritage'),
         description: s.description.trim(),
         lat: toNum(s.lat),
         lon: toNum(s.lon),
-        radius_m: 50,
+        radius_m: s.radius ?? 50,
         story_text: s.story_text.trim(),
         umkm_name: s.umkm_name.trim(),
         promo_teaser: s.promo_teaser.trim(),
@@ -198,7 +238,9 @@ export const CuratorNewTrailScreen: React.FC<{ navigation: any }> = ({ navigatio
     if (!payload) return;
     setSaving(true);
     try {
-      const trail = await apiService.createCuratorTrail(payload);
+      const trail = editId
+        ? await apiService.updateCuratorTrail(editId, payload)
+        : await apiService.createCuratorTrail(payload);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       setPublished(trail);
     } catch (err) {
@@ -214,8 +256,8 @@ export const CuratorNewTrailScreen: React.FC<{ navigation: any }> = ({ navigatio
         <View style={styles.doneIcon}>
           <Ionicons name="sparkles" size={30} color="#fff" />
         </View>
-        <Text style={styles.doneTitle}>{c.published}</Text>
-        <Text style={styles.doneSub}>{fmt(c.publishedSub, { title: published.title })}</Text>
+        <Text style={styles.doneTitle}>{editId ? c.saved : c.published}</Text>
+        <Text style={styles.doneSub}>{fmt(editId ? c.savedSub : c.publishedSub, { title: published.title })}</Text>
         <PillButton
           label={c.viewTrail}
           icon="arrow-forward"
@@ -227,13 +269,21 @@ export const CuratorNewTrailScreen: React.FC<{ navigation: any }> = ({ navigatio
     );
   }
 
+  if (loadingEdit) {
+    return (
+      <View style={[styles.center, { paddingTop: insets.top }]}>
+        <ActivityIndicator color={Colors.primary} />
+      </View>
+    );
+  }
+
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.container}>
       <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
         <IconCircle icon="arrow-back" onPress={() => navigation.goBack()} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.headerTitle}>{c.formTitle}</Text>
-          <Text style={styles.headerSub} numberOfLines={2}>{c.formSub}</Text>
+          <Text style={styles.headerTitle}>{editId ? c.editTitle : c.formTitle}</Text>
+          <Text style={styles.headerSub} numberOfLines={2}>{editId ? c.editSub : c.formSub}</Text>
         </View>
       </View>
 
@@ -242,7 +292,7 @@ export const CuratorNewTrailScreen: React.FC<{ navigation: any }> = ({ navigatio
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <LinkChip label={c.fillDemo} icon="sparkles-outline" onPress={fillDemo} />
+        {!editId && <LinkChip label={c.fillDemo} icon="sparkles-outline" onPress={fillDemo} />}
 
         {/* Trail */}
         <Text style={styles.section}>{c.sectionTrail}</Text>
@@ -272,6 +322,12 @@ export const CuratorNewTrailScreen: React.FC<{ navigation: any }> = ({ navigatio
 
         {/* Stops */}
         <Text style={styles.section}>{c.sectionStops}</Text>
+        {stopsLocked && (
+          <View style={styles.lockNote}>
+            <Ionicons name="lock-closed" size={15} color={Colors.primary} />
+            <Text style={styles.lockNoteText}>{c.stopsLockedNote}</Text>
+          </View>
+        )}
         {stops.map((s, i) => (
           <View key={i} style={styles.card}>
             <View style={styles.stopHead}>
@@ -279,7 +335,7 @@ export const CuratorNewTrailScreen: React.FC<{ navigation: any }> = ({ navigatio
                 <Text style={styles.stopNumText}>{i + 1}</Text>
               </View>
               <Text style={styles.stopTitle}>{fmt(c.stopN, { n: i + 1 })}</Text>
-              {stops.length > 3 && (
+              {stops.length > 3 && !stopsLocked && (
                 <TouchableOpacity onPress={() => setStops((prev) => prev.filter((_, j) => j !== i))} hitSlop={8}>
                   <Text style={styles.remove}>{c.removeStop}</Text>
                 </TouchableOpacity>
@@ -288,22 +344,24 @@ export const CuratorNewTrailScreen: React.FC<{ navigation: any }> = ({ navigatio
             <Field label={c.stopName} value={s.name} onChange={(v) => setStop(i, 'name', v)} />
             <Field label={c.stopDesc} value={s.description} onChange={(v) => setStop(i, 'description', v)} multiline />
             <View style={styles.row}>
-              <Field label={c.lat} value={s.lat} onChange={(v) => setStop(i, 'lat', v)} numeric signed style={{ flex: 1 }} />
-              <Field label={c.lon} value={s.lon} onChange={(v) => setStop(i, 'lon', v)} numeric signed style={{ flex: 1 }} />
+              <Field label={c.lat} value={s.lat} onChange={(v) => setStop(i, 'lat', v)} numeric signed editable={!stopsLocked} style={{ flex: 1 }} />
+              <Field label={c.lon} value={s.lon} onChange={(v) => setStop(i, 'lon', v)} numeric signed editable={!stopsLocked} style={{ flex: 1 }} />
             </View>
-            <LinkChip
-              label={locating === i ? t.checkin.locating : c.useMyLocation}
-              icon="locate-outline"
-              onPress={() => fillMyLocation(i)}
-              style={{ marginBottom: 14 }}
-            />
+            {!stopsLocked && (
+              <LinkChip
+                label={locating === i ? t.checkin.locating : c.useMyLocation}
+                icon="locate-outline"
+                onPress={() => fillMyLocation(i)}
+                style={{ marginBottom: 14 }}
+              />
+            )}
             <Field label={c.story} value={s.story_text} onChange={(v) => setStop(i, 'story_text', v)} multiline />
             <Field label={c.umkm} value={s.umkm_name} onChange={(v) => setStop(i, 'umkm_name', v)} />
             <Field label={c.promo} value={s.promo_teaser} onChange={(v) => setStop(i, 'promo_teaser', v)} />
             <Field label={c.voucherDesc} value={s.voucher_desc} onChange={(v) => setStop(i, 'voucher_desc', v)} multiline last />
           </View>
         ))}
-        {stops.length < 10 && (
+        {stops.length < 10 && !stopsLocked && (
           <PillButton label={c.addStop} icon="add" variant="soft" onPress={() => setStops((prev) => [...prev, emptyStop()])} />
         )}
 
@@ -314,8 +372,8 @@ export const CuratorNewTrailScreen: React.FC<{ navigation: any }> = ({ navigatio
           </View>
         )}
         <PillButton
-          label={saving ? c.publishing : c.publish}
-          icon="cloud-upload-outline"
+          label={editId ? (saving ? c.saving : c.save) : saving ? c.publishing : c.publish}
+          icon={editId ? 'checkmark' : 'cloud-upload-outline'}
           onPress={publish}
           loading={saving}
           style={{ marginTop: 18 }}
@@ -334,6 +392,7 @@ const Field = ({
   signed,
   placeholder,
   last,
+  editable = true,
   style,
 }: {
   label: string;
@@ -344,13 +403,15 @@ const Field = ({
   signed?: boolean;
   placeholder?: string;
   last?: boolean;
+  editable?: boolean;
   style?: any;
 }) => (
   <View style={[{ marginBottom: last ? 0 : 14 }, style]}>
     <Text style={styles.label} numberOfLines={1}>{label}</Text>
-    <View style={[styles.inputWrap, multiline && styles.inputWrapMulti]}>
+    <View style={[styles.inputWrap, multiline && styles.inputWrapMulti, !editable && styles.inputLocked]}>
       <TextInput
-        style={[styles.input, multiline && styles.inputMulti]}
+        editable={editable}
+        style={[styles.input, multiline && styles.inputMulti, !editable && { color: Colors.muted }]}
         value={value}
         onChangeText={onChange}
         multiline={multiline}
@@ -394,6 +455,9 @@ const styles = StyleSheet.create({
   inputWrapMulti: { height: undefined, minHeight: 84, paddingVertical: 10, justifyContent: 'flex-start' },
   input: { fontSize: 15, color: Colors.ink },
   inputMulti: { minHeight: 64, textAlignVertical: 'top' },
+  inputLocked: { backgroundColor: Colors.surfaceAlt },
+  lockNote: { flexDirection: 'row', gap: 8, padding: 12, marginBottom: 12, borderRadius: 14, backgroundColor: Colors.primaryPale },
+  lockNoteText: { flex: 1, fontSize: 12.5, lineHeight: 18, color: Colors.primary, fontWeight: '600' },
   themes: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
 
   split: { padding: 14, borderRadius: 16, backgroundColor: Colors.mintPale, gap: 6 },

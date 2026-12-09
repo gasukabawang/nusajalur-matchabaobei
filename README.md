@@ -114,7 +114,8 @@ flowchart TD
   2. Harga dasar rute **Rp15.000–25.000**.
   3. Koordinat pos harus berada di **Bandung Raya**; radius check-in **20–150 m**.
   4. Tema harus salah satu dari `heritage`, `kuliner`, `arsitektur`, `alam`, `sejarah`.
-  5. Hanya akun kurator yang dapat menerbitkan rute (`NOT_A_CURATOR`); rute langsung aktif di katalog.
+  5. Hanya akun kurator yang dapat menerbitkan rute (`NOT_A_CURATOR`) dan hanya pemiliknya yang dapat mengubahnya (`TRAIL_NOT_OWNED`).
+  6. Status rute `ACTIVE` / `ARCHIVED`. Rute yang sudah terjual tidak bisa dihapus dan pos/koordinatnya terkunci, agar tiket & check-in yang sudah ada tetap sah.
 - **Code:** [`curator_service.py`](backend/app/application/curator_service.py), [`trail_service.py`](backend/app/application/trail_service.py)
 
 ### 2. Pass Transaction (Core)
@@ -163,7 +164,7 @@ Tab: **Jelajah · Tiket · Profil**
 ### 🎖️ Kurator lokal
 Tab: **Beranda · Rute saya · Profil**
 - **Beranda:** komisi bulan ini & total komisi (15%), jumlah rute, tiket terjual, penjelajah unik, check-in, rute terlaris, dan aktivitas terbaru (tiket terjual / check-in).
-- **Rute saya:** daftar rute yang dikelola beserta performa per rute; tombol **Buat rute baru** (3–10 pos, cerita sejarah, UMKM mitra, promo).
+- **Rute saya:** daftar rute yang dikelola beserta performa per rute; tombol **Buat rute baru** (3–10 pos, cerita sejarah, UMKM mitra, promo), serta **Edit**, **Nonaktifkan/Aktifkan**, dan **Hapus** (khusus rute yang belum terjual) di tiap rute.
 - **Profil:** profil publik (nama & bio yang tampil di detail rute, bisa diedit), penjelasan pembagian hasil 70/15/15, dan panduan kurator.
 - Kurator **tidak bisa membeli tiket**; detail rute tampil dalam *mode pratinjau*.
 - Daftar sebagai kurator langsung dari layar **Daftar** (pilih "Kurator lokal"), atau masuk cepat dengan tombol **Demo kurator**.
@@ -183,6 +184,8 @@ Tab: **Beranda · Rute saya · Profil**
 | **Jadwal** | Tidak bisa memesan tanggal lampau atau jam yang sudah lewat hari ini (`VISIT_DATE_IN_PAST`, `VISIT_TIME_PASSED`) |
 | **Check-in GPS** | Valid bila jarak Haversine ke pos ≤ radius pos (20–150 m) |
 | **Akun kurator** | Tidak bisa membeli tiket (`CURATOR_CANNOT_BUY`) |
+| **Kelola rute** | Rute belum terjual: bebas diedit & dihapus. Sudah terjual: teks, cerita, promo & harga tetap bisa diedit, tapi pos/koordinat terkunci dan rute hanya bisa **dinonaktifkan** (bukan dihapus) |
+| **Rute nonaktif** | Hilang dari Jelajah & feed B2B, pembelian baru ditolak (`TRAIL_INACTIVE`); tiket yang sudah terjual tetap bisa dipakai check-in |
 
 ---
 
@@ -440,8 +443,12 @@ Semua endpoint berawalan `/api/v1`. Spesifikasi lengkap ada di [`openapi.yaml`](
 | `GET` | `/curator/me` | Dasbor: rute kelolaan, tiket terjual, penjelajah, check-in, komisi total & bulan ini, aktivitas terbaru |
 | `PATCH` | `/curator/me` | Ubah nama tampilan & bio kurator |
 | `POST` | `/curator/trails` | Terbitkan rute baru (3–10 pos, harga dasar Rp15.000–25.000, koordinat dalam Bandung Raya) |
+| `GET` | `/curator/trails/{trail_id}` | Data lengkap rute milik kurator untuk form edit (termasuk cerita & detail kupon) |
+| `PUT` | `/curator/trails/{trail_id}` | Edit rute; bila tiket sudah terjual, jumlah pos/koordinat/radius terkunci (`409 TRAIL_STOPS_LOCKED`) |
+| `PATCH` | `/curator/trails/{trail_id}/status` | `ARCHIVED` (nonaktifkan) atau `ACTIVE` (aktifkan lagi) |
+| `DELETE` | `/curator/trails/{trail_id}` | Hapus permanen rute yang belum terjual; yang sudah terjual → `409 TRAIL_HAS_PASSES` |
 
-Akun non-kurator mendapat `403 NOT_A_CURATOR`.
+Akun non-kurator mendapat `403 NOT_A_CURATOR`; rute milik kurator lain → `403 TRAIL_NOT_OWNED`.
 
 ### 4. Integrasi B2B (`X-API-Key`)
 
@@ -636,8 +643,8 @@ npx expo start            # atau: npx expo start --tunnel  (HP & laptop beda jar
 5. **Tiket saya:** tab Aktif / Selesai; pass kedaluwarsa masuk tab Selesai dengan label *Kedaluwarsa*.
 6. **Profil penjelajah:** total langkah & kalori, jumlah tiket & rute selesai, edit profil & password, bahasa, server.
 7. **Beranda kurator:** komisi bulan ini & total, statistik, rute terlaris, aktivitas terbaru.
-8. **Rute saya:** performa tiap rute dan tombol rute baru.
-9. **Buat rute baru:** form rute & 3–10 pos, tombol "Pakai lokasiku", isi data demo, pratinjau pembagian hasil tiket.
+8. **Rute saya:** performa tiap rute, status Aktif/Nonaktif, tombol Edit, Nonaktifkan/Aktifkan, Hapus, dan rute baru.
+9. **Buat / edit rute:** form rute & 3–10 pos, tombol "Pakai lokasiku", isi data demo, pratinjau pembagian hasil tiket; saat edit rute yang sudah terjual, pos & koordinat terkunci.
 10. **Profil kurator:** profil publik & bio, cara pembayaran 70/15/15, panduan kurator.
 
 ### Pengaturan
@@ -661,7 +668,7 @@ python scripts/seed.py
 python scripts/test_api.py
 ```
 
-**Hasil terakhir: 27/27 lulus.**
+**Hasil terakhir: 34/34 lulus.**
 
 | ID | Konteks | Yang diuji | Hasil yang diharapkan |
 |----|---------|------------|-----------------------|
@@ -675,8 +682,10 @@ python scripts/test_api.py
 | T15–T17 | Proof-of-Visit | Pass besok, pass kemarin, riwayat | `PASS_NOT_YET_VALID`, `PASS_EXPIRED`, status `EXPIRED` |
 | T18–T19 | Trail Composer | Dasbor kurator; akses oleh penjelajah | Komisi & aktivitas terisi; `NOT_A_CURATOR` |
 | T20–T24 | Trail Composer | Terbitkan rute, rute tampil, validasi harga & jumlah pos, edit bio | `trail-c-…` dibuat; 422 untuk data tidak valid |
-| T25–T26 | Layanan B2B | `destinations-nearby`, `measured-trails` dengan `X-API-Key` | 200 dengan data |
-| T27 | Semua | Format error 401/403/404/422 | `{"error": {"code", "message"}}` |
+| T25–T27 | Trail Composer | Edit rute belum terjual, rute kurator lain, edit setelah terjual | Pos bertambah; `TRAIL_NOT_OWNED`; `TRAIL_STOPS_LOCKED` tapi teks & harga bisa diubah |
+| T28–T31 | Trail Composer | Hapus rute terjual, nonaktifkan, aktifkan lagi, hapus rute belum terjual | `TRAIL_HAS_PASSES`; hilang dari katalog & `TRAIL_INACTIVE`; kembali; 204 |
+| T32–T33 | Layanan B2B | `destinations-nearby`, `measured-trails` dengan `X-API-Key` | 200 dengan data |
+| T34 | Semua | Format error 401/403/404/422 | `{"error": {"code", "message"}}` |
 
 Selain itu, kontrak API dapat dicoba langsung lewat **Swagger UI** (`/api/docs`) dan [`openapi.yaml`](openapi.yaml) bisa di-*import* ke Postman (*Import → File → openapi.yaml*).
 

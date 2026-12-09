@@ -722,6 +722,139 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
       security:
       - HTTPBearer: []
+  /api/v1/curator/trails/{trail_id}:
+    get:
+      tags:
+      - Curator (Trail Composer)
+      summary: Data Lengkap Rute untuk Diedit (Kurator)
+      description: Data rute milik kurator termasuk cerita dan detail kupon tiap pos,
+        untuk form edit.
+      operationId: get_trail_for_edit_api_v1_curator_trails__trail_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: trail_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Trail Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CuratorTrailEditResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    put:
+      tags:
+      - Curator (Trail Composer)
+      summary: Edit Rute (Kurator)
+      description: 'Ubah rute milik kurator. Bila tiket sudah terjual, jumlah pos,
+        koordinat, dan radius terkunci
+
+        (409 `TRAIL_STOPS_LOCKED`); judul, deskripsi, harga, cerita, dan promo tetap
+        bisa diubah.'
+      operationId: update_trail_api_v1_curator_trails__trail_id__put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: trail_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Trail Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewTrailRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrailDetailResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - Curator (Trail Composer)
+      summary: Hapus Rute (Kurator)
+      description: 'Hapus permanen rute yang belum pernah terjual. Rute dengan tiket
+        terjual mendapat 409 `TRAIL_HAS_PASSES`
+
+        dan sebaiknya dinonaktifkan.'
+      operationId: delete_trail_api_v1_curator_trails__trail_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: trail_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Trail Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/curator/trails/{trail_id}/status:
+    patch:
+      tags:
+      - Curator (Trail Composer)
+      summary: Aktifkan / Nonaktifkan Rute (Kurator)
+      description: '`ARCHIVED` menyembunyikan rute dari katalog dan menutup pembelian
+        baru; tiket yang sudah terjual tetap berlaku.
+
+        `ACTIVE` menampilkannya lagi.'
+      operationId: set_trail_status_api_v1_curator_trails__trail_id__status_patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: trail_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Trail Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrailStatusUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CuratorTrailSummary'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
     CheckinRequest:
@@ -1085,6 +1218,70 @@ components:
           title: Bio
       type: object
       title: CuratorProfileUpdate
+    CuratorTrailEditResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+        status:
+          type: string
+          title: Status
+        passes_sold:
+          type: integer
+          title: Passes Sold
+        stops_locked:
+          type: boolean
+          title: Stops Locked
+          description: 'True bila tiket sudah terjual: jumlah pos, koordinat, dan
+            radius tidak bisa diubah'
+        title:
+          type: string
+          title: Title
+        theme:
+          type: string
+          title: Theme
+        description:
+          type: string
+          title: Description
+        district_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: District Code
+        distance_km:
+          type: number
+          title: Distance Km
+        est_duration_min:
+          type: integer
+          title: Est Duration Min
+        est_kcal:
+          type: integer
+          title: Est Kcal
+        price_idr:
+          type: integer
+          title: Price Idr
+        waypoints:
+          items:
+            $ref: '#/components/schemas/NewWaypointRequest'
+          type: array
+          title: Waypoints
+      type: object
+      required:
+      - id
+      - status
+      - passes_sold
+      - stops_locked
+      - title
+      - theme
+      - description
+      - distance_km
+      - est_duration_min
+      - est_kcal
+      - price_idr
+      - waypoints
+      title: CuratorTrailEditResponse
+      description: Everything the edit form needs, including the on-site story and
+        voucher text.
     CuratorTrailSummary:
       properties:
         id:
@@ -1904,6 +2101,11 @@ components:
         difficulty:
           type: string
           title: Difficulty
+        status:
+          type: string
+          title: Status
+          description: ACTIVE (bisa dibeli) atau ARCHIVED (dinonaktifkan kurator)
+          default: ACTIVE
         distance_from_user_km:
           anyOf:
           - type: number
@@ -1977,6 +2179,11 @@ components:
         difficulty:
           type: string
           title: Difficulty
+        status:
+          type: string
+          title: Status
+          description: ACTIVE (bisa dibeli) atau ARCHIVED (dinonaktifkan kurator)
+          default: ACTIVE
         distance_from_user_km:
           anyOf:
           - type: number
@@ -2077,6 +2284,17 @@ components:
       - final_price_idr
       - pricing_rule
       title: TrailPricingResponse
+    TrailStatusUpdate:
+      properties:
+        status:
+          type: string
+          pattern: ^(ACTIVE|ARCHIVED)$
+          title: Status
+          example: ARCHIVED
+      type: object
+      required:
+      - status
+      title: TrailStatusUpdate
     TrailsListResponse:
       properties:
         total:

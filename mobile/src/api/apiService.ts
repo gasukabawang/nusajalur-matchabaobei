@@ -122,4 +122,20 @@ export const apiService = {
   createCuratorTrail: async (payload: import('../types').NewTrailPayload): Promise<Trail> => {
     return api.post<Trail>('/curator/trails', payload);
   },
+
+  getCuratorTrail: async (trailId: string): Promise<import('../types').CuratorTrailEdit> => {
+    return api.get(`/curator/trails/${trailId}`);
+  },
+
+  updateCuratorTrail: async (trailId: string, payload: import('../types').NewTrailPayload): Promise<Trail> => {
+    return api.put<Trail>(`/curator/trails/${trailId}`, payload);
+  },
+
+  setCuratorTrailStatus: async (trailId: string, status: 'ACTIVE' | 'ARCHIVED') => {
+    return api.patch(`/curator/trails/${trailId}/status`, { status });
+  },
+
+  deleteCuratorTrail: async (trailId: string): Promise<void> => {
+    await api.delete(`/curator/trails/${trailId}`);
+  },
 };

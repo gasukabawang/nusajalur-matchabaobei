@@ -63,6 +63,8 @@ class Trail(Base):
     price_idr = Column(Integer, nullable=False)
     difficulty = Column(String(50), default="Mudah", nullable=False)
     curator_id = Column(String(36), ForeignKey("curators.id"), nullable=False)
+    # ACTIVE: listed and bookable. ARCHIVED: hidden by its curator; tickets already sold stay valid.
+    status = Column(String(16), default="ACTIVE", server_default="ACTIVE", nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     curator = relationship("Curator", back_populates="trails")

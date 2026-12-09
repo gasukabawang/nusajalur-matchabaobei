@@ -49,6 +49,11 @@ class NotFoundException(AppException):
         super().__init__(status_code=status.HTTP_404_NOT_FOUND, code=code, message=message)
 
 
+class ConflictException(AppException):
+    def __init__(self, message: str = "Permintaan bertentangan dengan kondisi data saat ini", code: str = "CONFLICT"):
+        super().__init__(status_code=status.HTTP_409_CONFLICT, code=code, message=message)
+
+
 class RateLimitException(AppException):
     def __init__(
         self,

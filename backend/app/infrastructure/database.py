@@ -48,7 +48,10 @@ def ensure_schema() -> None:
     from sqlalchemy import inspect, text
 
     Base.metadata.create_all(bind=engine)
-    added_columns = {"users": {"curator_id": "VARCHAR(36) REFERENCES curators(id)"}}
+    added_columns = {
+        "users": {"curator_id": "VARCHAR(36) REFERENCES curators(id)"},
+        "trails": {"status": "VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'"},
+    }
     inspector = inspect(engine)
     with engine.begin() as conn:
         for table, columns in added_columns.items():

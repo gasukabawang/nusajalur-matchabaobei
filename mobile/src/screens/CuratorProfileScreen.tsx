@@ -49,7 +49,7 @@ export const CuratorProfileScreen: React.FC = () => {
             <Ionicons name="checkmark-circle" size={17} color={Colors.teal} />
           </View>
           <View style={styles.badge}>
-            <Ionicons name="ribbon" size={12} color={Colors.teal} />
+            <Ionicons name="ribbon" size={12} color={Colors.teal} style={{ marginTop: 2 }} />
             <Text style={styles.badgeText}>{curator.badge || t.curator.verified}</Text>
           </View>
           <Text style={styles.email} numberOfLines={1}>{user?.email}</Text>
@@ -82,12 +82,13 @@ export const CuratorProfileScreen: React.FC = () => {
           <View style={{ flex: 15, backgroundColor: Colors.teal }} />
           <View style={{ flex: 15, backgroundColor: Colors.primary }} />
         </View>
+        {/* One row per share, so long labels never run off the card. */}
         <View style={styles.splitLegend}>
           {split.map(([pct, label, color], i) => (
             <View key={i} style={styles.legendItem}>
               <View style={[styles.legendDot, { backgroundColor: color }]} />
+              <Text style={styles.legendLabel} numberOfLines={1}>{label}</Text>
               <Text style={styles.legendPct}>{pct}</Text>
-              <Text style={styles.legendLabel}>{label}</Text>
             </View>
           ))}
         </View>
@@ -132,16 +133,17 @@ const styles = StyleSheet.create({
   name: { flexShrink: 1, fontSize: 18, lineHeight: 23, fontWeight: '700', color: Colors.ink },
   badge: {
     alignSelf: 'flex-start',
+    maxWidth: '100%',
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 4,
-    marginTop: 4,
-    paddingHorizontal: 8,
-    height: 22,
+    marginTop: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
     borderRadius: 11,
     backgroundColor: Colors.tealPale,
   },
-  badgeText: { fontSize: 11.5, fontWeight: '700', color: Colors.teal },
+  badgeText: { flexShrink: 1, fontSize: 11.5, lineHeight: 16, fontWeight: '700', color: Colors.teal },
   email: { fontSize: 13, color: Colors.muted, marginTop: 4 },
   editBtn: {
     width: 40,
@@ -158,11 +160,11 @@ const styles = StyleSheet.create({
   hint: { flex: 1, fontSize: 12, lineHeight: 17, color: Colors.muted },
 
   splitBar: { flexDirection: 'row', height: 10, borderRadius: 5, overflow: 'hidden', gap: 2 },
-  splitLegend: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  legendDot: { width: 8, height: 8, borderRadius: 4 },
-  legendPct: { fontSize: 13, fontWeight: '800', color: Colors.ink },
-  legendLabel: { fontSize: 12.5, color: Colors.inkSoft },
+  splitLegend: { marginTop: 12, gap: 8 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  legendDot: { width: 9, height: 9, borderRadius: 5 },
+  legendLabel: { flex: 1, fontSize: 13.5, color: Colors.inkSoft },
+  legendPct: { fontSize: 14, fontWeight: '800', color: Colors.ink },
   splitBody: { fontSize: 12.5, lineHeight: 18, color: Colors.muted, marginTop: 12 },
 
   guideRow: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },

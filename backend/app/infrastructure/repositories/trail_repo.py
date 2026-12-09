@@ -16,10 +16,11 @@ class TrailRepository:
         min_kcal: Optional[int] = None,
         max_kcal: Optional[int] = None,
     ) -> List[Trail]:
+        # Archived trails leave the catalog and the partner feeds.
         query = self.db.query(Trail).options(
             joinedload(Trail.curator),
             joinedload(Trail.waypoints),
-        )
+        ).filter(Trail.status == "ACTIVE")
         if theme:
             query = query.filter(Trail.theme.ilike(f"%{theme}%"))
         if settings.SERVICE_CITY:
@@ -55,7 +56,7 @@ class TrailRepository:
         )
 
     def get_all_waypoints(self) -> List[Waypoint]:
-        query = self.db.query(Waypoint).options(joinedload(Waypoint.trail))
+        query = self.db.query(Waypoint).options(joinedload(Waypoint.trail)).join(Waypoint.trail).filter(Trail.status == "ACTIVE")
         if settings.SERVICE_CITY:
-            query = query.join(Waypoint.trail).filter(Trail.city.ilike(f"%{settings.SERVICE_CITY}%"))
+            query = query.filter(Trail.city.ilike(f"%{settings.SERVICE_CITY}%"))
         return query.all()

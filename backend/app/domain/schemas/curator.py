@@ -70,3 +70,24 @@ class NewTrailRequest(BaseModel):
     est_kcal: int = Field(..., gt=0, le=2000, example=165)
     price_idr: int = Field(..., ge=15000, le=25000, example=18000, description="Harga dasar pass (Rp15.000–Rp25.000)")
     waypoints: List[NewWaypointRequest] = Field(..., min_length=3, max_length=10)
+
+
+class CuratorTrailEditResponse(BaseModel):
+    """Everything the edit form needs, including the on-site story and voucher text."""
+    id: str
+    status: str
+    passes_sold: int
+    stops_locked: bool = Field(..., description="True bila tiket sudah terjual: jumlah pos, koordinat, dan radius tidak bisa diubah")
+    title: str
+    theme: str
+    description: str
+    district_code: Optional[str] = None
+    distance_km: float
+    est_duration_min: int
+    est_kcal: int
+    price_idr: int
+    waypoints: List[NewWaypointRequest]
+
+
+class TrailStatusUpdate(BaseModel):
+    status: str = Field(..., pattern="^(ACTIVE|ARCHIVED)$", example="ARCHIVED")

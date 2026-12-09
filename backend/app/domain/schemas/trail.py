@@ -44,6 +44,7 @@ class TrailListItem(BaseModel):
     est_kcal: int
     price_idr: int
     difficulty: str
+    status: str = Field("ACTIVE", description="ACTIVE (bisa dibeli) atau ARCHIVED (dinonaktifkan kurator)")
     distance_from_user_km: Optional[float] = Field(
         None, description="Jarak dari posisi pengguna ke titik awal rute (Haversine)"
     )

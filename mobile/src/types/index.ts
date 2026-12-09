@@ -52,6 +52,14 @@ export interface CuratorDashboard {
   recent_activity?: CuratorActivity[];
 }
 
+export interface CuratorTrailEdit extends NewTrailPayload {
+  id: string;
+  status: 'ACTIVE' | 'ARCHIVED';
+  passes_sold: number;
+  /** Tickets sold: stop count, coordinates and radius can no longer change. */
+  stops_locked: boolean;
+}
+
 export interface NewWaypointPayload {
   name: string;
   category: string;
@@ -113,6 +121,8 @@ export interface Trail {
   est_kcal: number;
   price_idr: number;
   difficulty: string;
+  /** ACTIVE: bookable. ARCHIVED: hidden by its curator. */
+  status?: 'ACTIVE' | 'ARCHIVED';
   distance_from_user_km?: number | null;
   curator: Curator;
   waypoints?: Waypoint[];

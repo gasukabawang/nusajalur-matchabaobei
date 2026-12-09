@@ -94,6 +94,7 @@ class TrailService:
             est_kcal=trail.est_kcal,
             price_idr=trail.price_idr,
             difficulty=trail.difficulty,
+            status=trail.status or "ACTIVE",
             curator=CuratorProfile.model_validate(trail.curator),
             waypoints=waypoints_data,
         )

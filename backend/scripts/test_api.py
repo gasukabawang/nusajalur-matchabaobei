@@ -208,15 +208,63 @@ def test_suite():
     assert res.status_code == 200 and res.json()["bio"] == "Pemandu jalan kaki kota Bandung."
     ok("T24", "PATCH /curator/me -> bio kurator diperbarui")
 
+    # ---------------------------------------------------------------- Kelola rute (edit / nonaktif / hapus)
+    res = client.get(f"/api/v1/curator/trails/{new_id}", headers=new_curator)
+    assert res.status_code == 200 and res.json()["stops_locked"] is False and res.json()["waypoints"][0]["story_text"]
+    extra = dict(stops[0], name="Pos Uji Tambahan", lat=-6.9215)
+    res = client.put(f"/api/v1/curator/trails/{new_id}", headers=new_curator,
+                     json=dict(payload, title="Rute Uji Otomatis v2", waypoints=stops + [extra]))
+    assert res.status_code == 200 and res.json()["title"] == "Rute Uji Otomatis v2" and len(res.json()["waypoints"]) == 4
+    ok("T25", "Edit rute yang belum terjual -> judul berubah & pos bertambah")
+
+    res = client.put(f"/api/v1/curator/trails/{TRAIL_ID}", headers=new_curator, json=payload)
+    assert res.status_code == 403 and error_code(res) == "TRAIL_NOT_OWNED"
+    ok("T26", "Edit rute kurator lain -> TRAIL_NOT_OWNED")
+
+    res = client.post("/api/v1/passes", headers=user, json={"trail_id": new_id, "visit_time": "09:00"})
+    assert res.status_code == 201
+    res = client.put(f"/api/v1/curator/trails/{new_id}", headers=new_curator, json=dict(payload, waypoints=stops))
+    assert res.status_code == 409 and error_code(res) == "TRAIL_STOPS_LOCKED"
+    texts = [dict(s) for s in stops + [extra]]
+    texts[0]["story_text"] = "Cerita yang sudah diperbaiki oleh kurator setelah tiket terjual."
+    res = client.put(f"/api/v1/curator/trails/{new_id}", headers=new_curator,
+                     json=dict(payload, price_idr=20000, waypoints=texts))
+    assert res.status_code == 200 and res.json()["price_idr"] == 20000
+    ok("T27", "Setelah terjual: ubah pos -> TRAIL_STOPS_LOCKED, ubah teks & harga -> 200")
+
+    res = client.delete(f"/api/v1/curator/trails/{new_id}", headers=new_curator)
+    assert res.status_code == 409 and error_code(res) == "TRAIL_HAS_PASSES"
+    ok("T28", "Hapus rute yang sudah terjual -> TRAIL_HAS_PASSES")
+
+    res = client.patch(f"/api/v1/curator/trails/{new_id}/status", headers=new_curator, json={"status": "ARCHIVED"})
+    assert res.status_code == 200 and res.json()["status"] == "ARCHIVED"
+    listed = [x["id"] for x in client.get("/api/v1/trails", headers=user).json()["trails"]]
+    assert new_id not in listed
+    res = client.post("/api/v1/passes", headers=user, json={"trail_id": new_id, "visit_time": "09:00"})
+    assert res.status_code == 400 and error_code(res) == "TRAIL_INACTIVE"
+    assert client.get(f"/api/v1/trails/{new_id}", headers=user).json()["status"] == "ARCHIVED"
+    ok("T29", "Nonaktifkan -> hilang dari katalog, pembelian baru TRAIL_INACTIVE, detail tetap terbuka")
+
+    res = client.patch(f"/api/v1/curator/trails/{new_id}/status", headers=new_curator, json={"status": "ACTIVE"})
+    assert res.json()["status"] == "ACTIVE"
+    assert new_id in [x["id"] for x in client.get("/api/v1/trails", headers=user).json()["trails"]]
+    ok("T30", "Aktifkan lagi -> kembali ke katalog")
+
+    draft = client.post("/api/v1/curator/trails", headers=new_curator, json=payload).json()["id"]
+    res = client.delete(f"/api/v1/curator/trails/{draft}", headers=new_curator)
+    assert res.status_code == 204
+    assert client.get(f"/api/v1/trails/{draft}", headers=user).status_code == 404
+    ok("T31", "Hapus rute yang belum terjual -> 204, rute hilang")
+
     # ---------------------------------------------------------------- B2B (X-API-Key)
     res = client.get("/api/v1/public/destinations-nearby?lat=-6.9211&lon=107.6096&radius_m=1000",
                      headers={"X-API-Key": B2B_KEY})
     assert res.status_code == 200 and res.json()["total_found"] > 0
-    ok("T25", f"B2B destinations-nearby -> {res.json()['total_found']} titik")
+    ok("T32", f"B2B destinations-nearby -> {res.json()['total_found']} titik")
 
     res = client.get("/api/v1/public/measured-trails?min_kcal=150&max_kcal=350", headers={"X-API-Key": B2B_KEY})
     assert res.status_code == 200 and res.json()["total_trails"] > 0
-    ok("T26", f"B2B measured-trails -> {res.json()['total_trails']} rute")
+    ok("T33", f"B2B measured-trails -> {res.json()['total_trails']} rute")
 
     # ---------------------------------------------------------------- Format error
     res = client.get("/api/v1/trails")
@@ -227,7 +275,7 @@ def test_suite():
     assert res.status_code == 404 and error_code(res) == "TRAIL_NOT_FOUND"
     res = client.post("/api/v1/auth/register", json={"email": "bukan-email", "password": "123"})
     assert res.status_code == 422 and error_code(res) == "VALIDATION_ERROR"
-    ok("T27", "Error 401/403/404/422 memakai format {'error': {'code', 'message'}}")
+    ok("T34", "Error 401/403/404/422 memakai format {'error': {'code', 'message'}}")
 
     print(f"\n=== {len(results)}/{len(results)} TES BERHASIL ===")
 

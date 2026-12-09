@@ -90,6 +90,16 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
   const [buying, setBuying] = useState(false);
   const [buyError, setBuyError] = useState<string | null>(null);
   const [newPass, setNewPass] = useState<PassDetail | null>(null);
+  // Stories and the full list of places open once the user holds a pass for this trail.
+  const [ownsPass, setOwnsPass] = useState(false);
+  useEffect(() => {
+    if (curatorMode) return;
+    apiService
+      .getMyTrips()
+      .then((h) => setOwnsPass(h.passes.some((p) => p.trail_id === trailId && p.status !== 'EXPIRED')))
+      .catch(() => {});
+  }, [trailId]);
+  const locked = !curatorMode && !ownsPass;
 
   // The clock keeps moving while the page is open: re-check the choice whenever the schedule sheet opens.
   useEffect(() => {
@@ -124,6 +134,7 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
       const pass = await apiService.purchasePass({ trail_id: trailId, visit_date: visitDate, visit_time: visitTime });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       setNewPass(pass);
+      setOwnsPass(true);
       setSheet('success');
     } catch (err: any) {
       setBuyError(errorText(err, t, language, t.common.error));
@@ -336,6 +347,11 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
               onRetry={loadPartners}
               t={t}
               lang={language}
+              locked={locked}
+              onUnlock={() => {
+                setBuyError(null);
+                setSheet('summary');
+              }}
             />
           )}
 
@@ -359,8 +375,24 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
                   <Text style={styles.ownTagText}>{t.curator.yourTrail}</Text>
                 </View>
               ) : null}
+              {trail.status === 'ARCHIVED' ? (
+                <View style={[styles.ownTag, { backgroundColor: Colors.surfaceAlt }]}>
+                  <Text style={[styles.ownTagText, { color: Colors.muted }]}>{t.curator.inactive}</Text>
+                </View>
+              ) : null}
             </View>
             <Text style={styles.previewSub}>{t.curator.previewSub}</Text>
+          </View>
+        </View>
+      ) : trail.status === 'ARCHIVED' ? (
+        // Paused by its curator: no new bookings, but ticket holders can still read the page.
+        <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+          <View style={[styles.previewIcon, { backgroundColor: Colors.surfaceAlt }]}>
+            <Ionicons name="pause" size={18} color={Colors.muted} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.previewTitle}>{t.curator.unavailable}</Text>
+            <Text style={styles.previewSub}>{t.curator.unavailableSub}</Text>
           </View>
         </View>
       ) : (
@@ -545,7 +577,10 @@ export const AroundTab: React.FC<{
   onRetry: () => void;
   t: TranslationKeys;
   lang: Language;
-}> = ({ culture, places, rainy, loading, onRetry, t, lang }) => {
+  /** Before buying: stories are locked and only a taste of the places is shown. */
+  locked?: boolean;
+  onUnlock?: () => void;
+}> = ({ culture, places, rainy, loading, onRetry, t, lang, locked = false, onUnlock }) => {
   const [openEvent, setOpenEvent] = useState<CulturalEventItem | null>(null);
   const [openStory, setOpenStory] = useState<CulturalStoryItem | null>(null);
   const [photos, setPhotos] = useState<Record<string, string | null>>({});
@@ -569,6 +604,9 @@ export const AroundTab: React.FC<{
   const offline = !culture || culture.source === 'fallback';
   // When rain is expected, indoor places go first (stable sort keeps distance order).
   const ordered = rainy ? [...places].sort((a, b) => Number(a.outdoor) - Number(b.outdoor)) : places;
+  const PREVIEW = 2;
+  const shownPlaces = locked ? ordered.slice(0, PREVIEW) : ordered;
+  const hiddenPlaces = ordered.length - shownPlaces.length;
 
   return (
     <View style={{ gap: 12 }}>
@@ -577,9 +615,12 @@ export const AroundTab: React.FC<{
           <Text style={[styles.groupTitle, styles.firstTitle]}>{t.detail.placesTitle}</Text>
           <Text style={styles.hint}>{rainy ? t.detail.placesRainSub : t.detail.placesSub}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardRow} style={{ marginRight: -20 }}>
-            {ordered.map((pl) => (
+            {shownPlaces.map((pl) => (
               <PlaceCard key={pl.id} place={pl} rainy={rainy} t={t} />
             ))}
+            {hiddenPlaces > 0 && (
+              <LockedMoreCard label={fmt(t.detail.lockedMore, { n: hiddenPlaces })} t={t} onPress={onUnlock} />
+            )}
           </ScrollView>
         </>
       )}
@@ -604,10 +645,23 @@ export const AroundTab: React.FC<{
             </ScrollView>
           )}
           {stories.length > 0 && <Text style={[styles.groupTitle, ordered.length === 0 && events.length === 0 && styles.firstTitle]}>{t.detail.storiesTitle}</Text>}
+          {stories.length > 0 && locked && (
+            <View style={styles.lockHintRow}>
+              <Ionicons name="lock-closed" size={13} color={Colors.muted} />
+              <Text style={[styles.hint, { flex: 1 }]}>{t.detail.storiesLocked}</Text>
+            </View>
+          )}
           {stories.length > 0 && (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardRow} style={{ marginRight: -20 }}>
               {stories.map((st) => (
-                <StoryCard key={st.id} story={st} photo={storyPhoto(st)} onPress={() => setOpenStory(st)} t={t} />
+                <StoryCard
+                  key={st.id}
+                  story={st}
+                  photo={storyPhoto(st)}
+                  locked={locked}
+                  onPress={() => (locked ? onUnlock?.() : setOpenStory(st))}
+                  t={t}
+                />
               ))}
             </ScrollView>
           )}
@@ -806,12 +860,37 @@ const EventCard = ({ event, photo, onPress, t, lang }: { event: CulturalEventIte
   );
 };
 
-const StoryCard = ({ story, photo, onPress, t }: { story: CulturalStoryItem; photo: string | null; onPress: () => void; t: TranslationKeys }) => {
+const StoryCard = ({
+  story,
+  photo,
+  onPress,
+  t,
+  locked = false,
+}: {
+  story: CulturalStoryItem;
+  photo: string | null;
+  onPress: () => void;
+  t: TranslationKeys;
+  locked?: boolean;
+}) => {
   const type = story.type ? t.detail.storyType[story.type] ?? story.type : null;
   return (
-    <TouchableOpacity style={styles.stCard} activeOpacity={0.9} onPress={onPress} accessibilityRole="button" accessibilityLabel={story.title}>
+    <TouchableOpacity
+      style={styles.stCard}
+      activeOpacity={0.9}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={locked ? `${story.title}, ${t.detail.unlockWithPass}` : story.title}
+    >
       <View>
         <CardArt photo={photo} text={`${story.type ?? ''} ${story.title}`} fallbackIcon="book" style={styles.stImg} />
+        {locked && (
+          <View style={styles.lockVeil}>
+            <View style={styles.lockBadge}>
+              <Ionicons name="lock-closed" size={16} color={Colors.primary} />
+            </View>
+          </View>
+        )}
         {type && (
           <View style={styles.placeTag}>
             <Text style={styles.placeTagText}>{type}</Text>
@@ -820,15 +899,40 @@ const StoryCard = ({ story, photo, onPress, t }: { story: CulturalStoryItem; pho
       </View>
       <View style={styles.placeBody}>
         <Text style={styles.placeName} numberOfLines={2}>{story.title}</Text>
-        {story.summary ? <Text style={styles.stSummary} numberOfLines={2}>{story.summary}</Text> : null}
+        {locked ? (
+          // Redacted lines stand in for the summary until the pass is bought.
+          <View style={{ gap: 6, marginVertical: 3 }}>
+            <View style={[styles.redact, { width: '92%' }]} />
+            <View style={[styles.redact, { width: '64%' }]} />
+          </View>
+        ) : story.summary ? (
+          <Text style={styles.stSummary} numberOfLines={2}>{story.summary}</Text>
+        ) : null}
         <View style={[styles.placeMeta, { marginTop: 2 }]}>
-          <Ionicons name="book-outline" size={12} color={Colors.teal} />
-          <Text style={[styles.placeMetaText, { color: Colors.teal, fontWeight: '700' }]}>{t.detail.storyOpen}</Text>
+          <Ionicons name={locked ? 'lock-closed' : 'book-outline'} size={12} color={locked ? Colors.primary : Colors.teal} />
+          <Text style={[styles.placeMetaText, { color: locked ? Colors.primary : Colors.teal, fontWeight: '700' }]}>
+            {locked ? t.detail.unlockWithPass : t.detail.storyOpen}
+          </Text>
         </View>
       </View>
     </TouchableOpacity>
   );
 };
+
+/** Stand-in card for the places kept for pass holders. */
+const LockedMoreCard = ({ label, t, onPress }: { label: string; t: TranslationKeys; onPress?: () => void }) => (
+  <TouchableOpacity style={styles.lockedMore} activeOpacity={0.88} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label}, ${t.detail.unlockWithPass}`}>
+    <View style={styles.lockedMoreIcon}>
+      <Ionicons name="lock-closed" size={20} color={Colors.primary} />
+    </View>
+    <Text style={styles.lockedMoreTitle}>{label}</Text>
+    <Text style={styles.lockedMoreSub}>{t.detail.placesLocked}</Text>
+    <View style={styles.lockedMoreCta}>
+      <Ionicons name="ticket-outline" size={14} color={Colors.onDark} />
+      <Text style={styles.lockedMoreCtaText} numberOfLines={2}>{t.detail.unlockWithPass}</Text>
+    </View>
+  </TouchableOpacity>
+);
 
 function eventWhen(ev: CulturalEventItem, lang: Language) {
   if (!ev.start_date) return null;
@@ -1465,6 +1569,35 @@ const styles = StyleSheet.create({
     position: 'absolute', top: 10, right: 10, width: 34, height: 34, borderRadius: 17,
     backgroundColor: 'rgba(5,32,38,0.45)', alignItems: 'center', justifyContent: 'center',
   },
+  lockVeil: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(16,44,52,0.55)', alignItems: 'center', justifyContent: 'center' },
+  lockBadge: { width: 38, height: 38, borderRadius: 19, backgroundColor: Colors.surface, alignItems: 'center', justifyContent: 'center' },
+  redact: { height: 9, borderRadius: 5, backgroundColor: Colors.border },
+  lockHintRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -4 },
+  lockedMore: {
+    width: 184,
+    borderRadius: 20,
+    padding: 16,
+    backgroundColor: Colors.primaryPale,
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+    gap: 6,
+  },
+  lockedMoreIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: Colors.surface, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
+  lockedMoreTitle: { fontSize: 16, fontWeight: '800', color: Colors.ink },
+  lockedMoreSub: { fontSize: 12, lineHeight: 17, color: Colors.inkSoft },
+  lockedMoreCta: {
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: Colors.primary,
+  },
+  lockedMoreCtaText: { flexShrink: 1, fontSize: 12.5, lineHeight: 16, fontWeight: '700', color: Colors.onDark, textAlign: 'center' },
   stCard: { width: 200, borderRadius: 20, backgroundColor: Colors.surface, overflow: 'hidden', ...Shadow.card },
   stImg: { width: '100%', height: 112 },
   stSummary: { fontSize: 12, lineHeight: 17, color: Colors.inkSoft },
