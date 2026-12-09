@@ -125,7 +125,7 @@ export const CuratorNewTrailScreen: React.FC<{ navigation: any }> = ({ navigatio
   const setStop = (i: number, key: keyof StopForm, value: string) =>
     setStops((prev) => prev.map((s, j) => (j === i ? { ...s, [key]: value } : s)));
 
-  const useMyLocation = async (i: number) => {
+  const fillMyLocation = async (i: number) => {
     setLocating(i);
     const res = await getCurrentCoords();
     setLocating(null);
@@ -294,7 +294,7 @@ export const CuratorNewTrailScreen: React.FC<{ navigation: any }> = ({ navigatio
             <LinkChip
               label={locating === i ? t.checkin.locating : c.useMyLocation}
               icon="locate-outline"
-              onPress={() => useMyLocation(i)}
+              onPress={() => fillMyLocation(i)}
               style={{ marginBottom: 14 }}
             />
             <Field label={c.story} value={s.story_text} onChange={(v) => setStop(i, 'story_text', v)} multiline />

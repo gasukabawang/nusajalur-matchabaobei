@@ -34,6 +34,7 @@ import {
   PharmacySupportItem,
 } from '../types';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
 import { fmt, Language, TranslationKeys } from '../i18n/translations';
 import { formatDistance } from '../utils/location';
 import { Avatar, LegStats, LinkChip, PillButton } from '../components/ui';
@@ -62,6 +63,9 @@ const TIME_SLOTS = [
 export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ route, navigation }) => {
   const { trailId } = route.params;
   const { t, language } = useLanguage();
+  const { user } = useAuth();
+  // Curators preview trails as walkers see them, but don't book.
+  const curatorMode = !!user?.curator_id;
   const insets = useSafeAreaInsets();
   const days = useMemo(() => nextDays(5, language), [language]);
 
@@ -214,6 +218,7 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
                 : fmt(t.detail.weatherSlot, { day: `${d.weekday}, ${d.day}` });
             })()}
             onChange={() => {
+              if (curatorMode) return;
               setBuyError(null);
               setSheet('summary');
             }}
@@ -341,6 +346,24 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
       </ScrollView>
 
       {/* Bottom bar */}
+      {curatorMode ? (
+        <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+          <View style={styles.previewIcon}>
+            <Ionicons name="eye-outline" size={20} color={Colors.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Text style={styles.previewTitle}>{t.curator.previewMode}</Text>
+              {trail.curator?.id === user?.curator_id ? (
+                <View style={styles.ownTag}>
+                  <Text style={styles.ownTagText}>{t.curator.yourTrail}</Text>
+                </View>
+              ) : null}
+            </View>
+            <Text style={styles.previewSub}>{t.curator.previewSub}</Text>
+          </View>
+        </View>
+      ) : (
       <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 14) }]}>
         <View style={{ flex: 1 }}>
           <Text style={styles.fromLabel}>{t.detail.from}</Text>
@@ -360,6 +383,7 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
           <Text style={styles.bookText}>{t.detail.book}</Text>
         </TouchableOpacity>
       </View>
+      )}
 
       {/* Booking sheet */}
       <Modal visible={sheet !== 'closed'} transparent statusBarTranslucent navigationBarTranslucent animationType="slide" onRequestClose={() => setSheet('closed')}>
@@ -1535,6 +1559,11 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: Colors.border,
   },
+  previewIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: Colors.primaryPale, alignItems: 'center', justifyContent: 'center' },
+  previewTitle: { fontSize: 14, fontWeight: '800', color: Colors.ink },
+  previewSub: { fontSize: 12, lineHeight: 16, color: Colors.muted, marginTop: 2 },
+  ownTag: { paddingHorizontal: 8, height: 20, borderRadius: 10, backgroundColor: Colors.tealPale, justifyContent: 'center' },
+  ownTagText: { fontSize: 11, fontWeight: '700', color: Colors.teal },
   fromLabel: { fontSize: 12, color: Colors.muted },
   fromVal: { fontSize: 20, fontWeight: '800', color: Colors.ink, marginTop: 1 },
   bookBtn: { height: 52, paddingHorizontal: 28, borderRadius: 26, backgroundColor: Colors.primary, justifyContent: 'center' },

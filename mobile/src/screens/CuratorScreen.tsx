@@ -1,158 +1,178 @@
-import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import React from 'react';
+import { ActivityIndicator, Image, RefreshControl, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../components/Text';
 import { Avatar, PillButton } from '../components/ui';
 import { useLanguage } from '../context/LanguageContext';
-import { apiService } from '../api/apiService';
-import { CuratorDashboard, CuratorTrailSummary } from '../types';
+import { useCuratorDashboard } from '../hooks/useCuratorDashboard';
+import { CuratorActivity } from '../types';
 import { Colors, Shadow, TAB_BAR_SPACE } from '../theme/colors';
 import { fmt } from '../i18n/translations';
-import { formatIDR, trailText } from '../utils/format';
-import { errorText } from '../utils/errors';
+import { formatIDR, timeAgo, trailImage, trailText } from '../utils/format';
+import { remoteImage } from '../utils/image';
 
+type IconName = React.ComponentProps<typeof Ionicons>['name'];
+
+/** Loading / error placeholder shared by the curator tabs. */
+export const CuratorPlaceholder: React.FC<{ error: string | null; onRetry: () => void }> = ({ error, onRetry }) => {
+  const { t } = useLanguage();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.center, { paddingTop: insets.top }]}>
+      {error ? (
+        <>
+          <Ionicons name="cloud-offline-outline" size={40} color={Colors.muted} />
+          <Text style={styles.centerText}>{error}</Text>
+          <PillButton label={t.common.retry} variant="soft" onPress={onRetry} />
+        </>
+      ) : (
+        <ActivityIndicator color={Colors.primary} />
+      )}
+    </View>
+  );
+};
+
+/** Curator home: earnings, reach, a nudge to publish, and what happened lately. */
 export const CuratorScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const { t, language } = useLanguage();
   const insets = useSafeAreaInsets();
-  const [data, setData] = useState<CuratorDashboard | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const { data, error, refreshing, refresh, reload } = useCuratorDashboard();
 
-  const load = async () => {
-    try {
-      setData(await apiService.getCuratorDashboard());
-      setError(null);
-    } catch (err) {
-      setError(errorText(err, t, language, t.common.error));
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
-  // Reload on focus, so a freshly published trail shows up when coming back from the form.
-  useFocusEffect(
-    useCallback(() => {
-      load();
-    }, [language]),
-  );
-
-  if (!data) {
-    return (
-      <View style={[styles.center, { paddingTop: insets.top }]}>
-        {error ? (
-          <>
-            <Text style={styles.centerText}>{error}</Text>
-            <PillButton label={t.common.retry} variant="soft" onPress={load} />
-          </>
-        ) : (
-          <ActivityIndicator color={Colors.primary} />
-        )}
-      </View>
-    );
-  }
+  if (!data) return <CuratorPlaceholder error={error} onRetry={reload} />;
 
   const { curator } = data;
+  const firstName = curator.name.split(/\s+/).slice(0, 2).join(' ');
+  const top = [...data.trails].sort((a, b) => b.passes_sold - a.passes_sold)[0];
+  const activity = data.recent_activity ?? [];
+  const openTrail = (id: string) => navigation.navigate('TrailDetail', { trailId: id });
+
   return (
     <ScrollView
       style={styles.container}
       contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 12 }]}
       showsVerticalScrollIndicator={false}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => {
-            setRefreshing(true);
-            load();
-          }}
-          tintColor={Colors.primary}
-        />
-      }
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
     >
-      <Text style={styles.headline}>{t.curator.title}</Text>
-
-      {/* Profile */}
-      <View style={styles.profile}>
-        <Avatar uri={curator.avatar_url} name={curator.name} size={56} />
+      {/* Greeting */}
+      <View style={styles.header}>
         <View style={{ flex: 1 }}>
-          <View style={styles.nameRow}>
-            <Text style={styles.name} numberOfLines={1}>{curator.name}</Text>
-            <Ionicons name="checkmark-circle" size={16} color={Colors.teal} />
+          <Text style={styles.hello} numberOfLines={1}>{fmt(t.curator.hello, { name: firstName })}</Text>
+          <Text style={styles.helloSub}>{t.curator.helloSub}</Text>
+        </View>
+        <TouchableOpacity onPress={() => navigation.navigate('ProfileTab')} accessibilityRole="button" accessibilityLabel={t.tabs.profile}>
+          <Avatar uri={curator.avatar_url} name={curator.name} size={46} />
+        </TouchableOpacity>
+      </View>
+
+      {/* Earnings */}
+      <View style={styles.earnings}>
+        <View style={styles.blob1} />
+        <View style={styles.blob2} />
+        <Text style={styles.earnLabel}>{t.curator.monthEarnings}</Text>
+        <Text style={styles.earnValue}>{formatIDR(data.commission_month_idr ?? 0)}</Text>
+        <View style={styles.earnFoot}>
+          <View>
+            <Text style={styles.earnFootLabel}>{t.curator.totalEarnings}</Text>
+            <Text style={styles.earnFootValue}>{formatIDR(data.commission_idr)}</Text>
           </View>
-          <Text style={styles.verified}>{curator.badge || t.curator.verified}</Text>
-          <Text style={styles.bio} numberOfLines={2}>{curator.bio}</Text>
+          <View style={styles.earnPill}>
+            <Ionicons name="ticket" size={13} color={Colors.amber} />
+            <Text style={styles.earnPillText}>{fmt(t.curator.fromTickets, { n: data.passes_sold })}</Text>
+          </View>
         </View>
       </View>
 
-      {/* Commission */}
-      <View style={styles.earnings}>
-        <Text style={styles.earningsLabel}>{t.curator.earnings}</Text>
-        <Text style={styles.earningsValue}>{formatIDR(data.commission_idr)}</Text>
-        <Text style={styles.earningsSub}>{fmt(t.curator.earningsSub, { n: data.passes_sold })}</Text>
+      {/* Reach */}
+      <View style={styles.grid}>
+        <Stat icon="map" tint={Colors.primaryPale} color={Colors.primary} value={data.trails_count} label={t.curator.statTrails} />
+        <Stat icon="ticket" tint={Colors.sunPale} color={Colors.amber} value={data.passes_sold} label={t.curator.statSold} />
+        <Stat icon="people" tint={Colors.tealPale} color={Colors.teal} value={data.walkers ?? 0} label={t.curator.statWalkers} />
+        <Stat icon="location" tint="#FBE7DD" color="#C2582B" value={data.checkins} label={t.curator.statCheckins} />
       </View>
 
-      <View style={styles.stats}>
-        <Stat value={data.trails_count} label={t.curator.statTrails} />
-        <Stat value={data.passes_sold} label={t.curator.statSold} />
-        <Stat value={data.checkins} label={t.curator.statCheckins} />
+      {/* Publish nudge */}
+      <View style={styles.cta}>
+        <View style={styles.ctaIcon}>
+          <Ionicons name="trail-sign" size={20} color={Colors.teal} />
+        </View>
+        <Text style={styles.ctaTitle}>{t.curator.createCta}</Text>
+        <Text style={styles.ctaSub}>{t.curator.createCtaSub}</Text>
+        <PillButton
+          label={t.curator.newTrail}
+          icon="add"
+          onPress={() => navigation.navigate('CuratorNewTrail')}
+          style={{ marginTop: 14 }}
+        />
       </View>
 
-      <PillButton
-        label={t.curator.newTrail}
-        icon="add"
-        onPress={() => navigation.navigate('CuratorNewTrail')}
-        style={{ marginTop: 18 }}
-      />
+      {/* Best seller */}
+      {top && top.passes_sold > 0 ? (
+        <>
+          <Text style={styles.section}>{t.curator.topTrail}</Text>
+          <TouchableOpacity style={styles.top} onPress={() => openTrail(top.id)} activeOpacity={0.88}>
+            <Image source={remoteImage(trailImage(top.id))} style={styles.topImg} />
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={styles.topTitle} numberOfLines={2}>{trailText({ id: top.id, title: top.title }, language).title}</Text>
+              <Text style={styles.topMeta}>{fmt(t.curator.sold, { n: top.passes_sold })}</Text>
+              <Text style={styles.topEarn}>+{formatIDR(top.commission_idr)}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={Colors.muted} />
+          </TouchableOpacity>
+        </>
+      ) : null}
 
-      <Text style={styles.section}>{t.curator.myTrails}</Text>
-      {data.trails.length === 0 ? (
-        <Text style={styles.empty}>{t.curator.empty}</Text>
+      {/* Activity */}
+      <Text style={styles.section}>{t.curator.activity}</Text>
+      {activity.length === 0 ? (
+        <View style={styles.emptyBox}>
+          <Ionicons name="pulse-outline" size={22} color={Colors.muted} />
+          <Text style={styles.empty}>{t.curator.activityEmpty}</Text>
+        </View>
       ) : (
-        data.trails.map((tr) => (
-          <TrailRow
-            key={tr.id}
-            trail={tr}
-            onPress={() => navigation.navigate('TrailDetail', { trailId: tr.id })}
-          />
-        ))
+        <View style={styles.card}>
+          {activity.map((a, i) => (
+            <ActivityRow key={`${a.kind}-${a.at}-${i}`} a={a} last={i === activity.length - 1} onPress={() => openTrail(a.trail_id)} />
+          ))}
+        </View>
       )}
     </ScrollView>
   );
 
-  function TrailRow({ trail: tr, onPress }: { trail: CuratorTrailSummary; onPress: () => void }) {
+  function ActivityRow({ a, last, onPress }: { a: CuratorActivity; last: boolean; onPress: () => void }) {
+    const sale = a.kind === 'SALE';
     return (
-      <TouchableOpacity style={styles.trail} onPress={onPress} activeOpacity={0.88}>
-        <View style={{ flex: 1, gap: 6 }}>
-          <View style={styles.trailHead}>
-            <View style={styles.activeTag}>
-              <View style={styles.activeDot} />
-              <Text style={styles.activeText}>{t.curator.active}</Text>
-            </View>
-            <Text style={styles.trailTheme}>{t.home.themes[tr.theme] ?? tr.theme}</Text>
-          </View>
-          <Text style={styles.trailTitle} numberOfLines={2}>
-            {trailText({ id: tr.id, title: tr.title }, language).title}
-          </Text>
-          <Text style={styles.trailMeta}>
-            {fmt(t.curator.stops, { n: tr.waypoint_count })} · {tr.distance_km} km · {tr.est_kcal} {t.common.kcalUnit} ·{' '}
-            {formatIDR(tr.price_idr)}
-          </Text>
-          <View style={styles.trailFoot}>
-            <Text style={styles.trailSold}>{fmt(t.curator.sold, { n: tr.passes_sold })}</Text>
-            <Text style={styles.trailCommission}>+{formatIDR(tr.commission_idr)}</Text>
-          </View>
+      <TouchableOpacity style={[styles.actRow, !last && styles.actDivider]} onPress={onPress} activeOpacity={0.7}>
+        <View style={[styles.actIcon, { backgroundColor: sale ? Colors.sunPale : Colors.tealPale }]}>
+          <Ionicons name={sale ? 'ticket' : 'location'} size={16} color={sale ? Colors.amber : Colors.teal} />
         </View>
-        <Ionicons name="chevron-forward" size={18} color={Colors.muted} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.actTitle} numberOfLines={1}>
+            {sale
+              ? t.curator.actSale
+              : a.waypoint_name
+                ? fmt(t.curator.actCheckin, { place: a.waypoint_name })
+                : t.curator.actCheckinNoPlace}
+          </Text>
+          <Text style={styles.actSub} numberOfLines={1}>
+            {trailText({ id: a.trail_id, title: a.trail_title }, language).title} · {timeAgo(a.at, language)}
+          </Text>
+        </View>
+        {sale && a.amount_idr ? <Text style={styles.actAmount}>+{formatIDR(a.amount_idr)}</Text> : null}
       </TouchableOpacity>
     );
   }
 };
 
-const Stat = ({ value, label }: { value: number; label: string }) => (
+const Stat = ({ icon, tint, color, value, label }: { icon: IconName; tint: string; color: string; value: number; label: string }) => (
   <View style={styles.stat}>
-    <Text style={styles.statValue}>{value}</Text>
-    <Text style={styles.statLabel}>{label}</Text>
+    <View style={[styles.statIcon, { backgroundColor: tint }]}>
+      <Ionicons name={icon} size={17} color={color} />
+    </View>
+    <View style={{ flex: 1 }}>
+      <Text style={styles.statValue}>{value.toLocaleString('id-ID')}</Text>
+      <Text style={styles.statLabel} numberOfLines={1}>{label}</Text>
+    </View>
   </View>
 );
 
@@ -161,61 +181,68 @@ const styles = StyleSheet.create({
   scroll: { paddingHorizontal: 20, paddingBottom: TAB_BAR_SPACE + 20 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 32, backgroundColor: Colors.background },
   centerText: { color: Colors.inkSoft, textAlign: 'center' },
-  headline: { letterSpacing: -0.3, fontSize: 30, fontWeight: '700', color: Colors.ink, marginBottom: 16 },
 
-  profile: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    padding: 14,
-    borderRadius: 20,
-    backgroundColor: Colors.mintPale,
-  },
-  avatar: { width: 56, height: 56, borderRadius: 28, backgroundColor: Colors.mint },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  name: { flexShrink: 1, fontSize: 17, fontWeight: '700', color: Colors.ink },
-  verified: { fontSize: 12, fontWeight: '700', color: Colors.teal, marginTop: 1 },
-  bio: { fontSize: 13, lineHeight: 18, color: Colors.inkSoft, marginTop: 4 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  hello: { fontSize: 26, fontWeight: '800', color: Colors.ink, letterSpacing: -0.6 },
+  helloSub: { fontSize: 14, color: Colors.muted, marginTop: 3 },
 
-  earnings: { marginTop: 14, padding: 20, borderRadius: 24, backgroundColor: Colors.primary, ...Shadow.card },
-  earningsLabel: { fontSize: 13, fontWeight: '600', color: 'rgba(255,249,244,0.8)' },
-  earningsValue: { fontSize: 32, fontWeight: '800', color: Colors.onDark, marginTop: 4, letterSpacing: -0.5 },
-  earningsSub: { fontSize: 13, color: 'rgba(255,249,244,0.8)', marginTop: 4 },
-
-  stats: { flexDirection: 'row', gap: 10, marginTop: 12 },
-  stat: { flex: 1, paddingVertical: 14, borderRadius: 18, alignItems: 'center', backgroundColor: Colors.surface, ...Shadow.card },
-  statValue: { fontSize: 20, fontWeight: '800', color: Colors.ink },
-  statLabel: { fontSize: 12, color: Colors.muted, marginTop: 2, fontWeight: '600' },
-
-  section: { letterSpacing: -0.3, fontSize: 21, fontWeight: '700', color: Colors.ink, marginTop: 28, marginBottom: 12 },
-  empty: { fontSize: 14, color: Colors.muted },
-
-  trail: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 16,
-    marginBottom: 12,
-    borderRadius: 22,
-    backgroundColor: Colors.surface,
-    ...Shadow.card,
-  },
-  trailHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  activeTag: {
+  earnings: { marginTop: 20, padding: 20, borderRadius: 24, backgroundColor: Colors.primary, overflow: 'hidden' },
+  blob1: { position: 'absolute', right: -30, top: -40, width: 140, height: 140, borderRadius: 70, backgroundColor: Colors.teal, opacity: 0.6 },
+  blob2: { position: 'absolute', right: 50, bottom: -55, width: 90, height: 90, borderRadius: 45, backgroundColor: Colors.mint, opacity: 0.25 },
+  earnLabel: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.8)' },
+  earnValue: { fontSize: 32, fontWeight: '800', color: '#fff', letterSpacing: -0.8, marginTop: 4 },
+  earnFoot: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: 16, gap: 10 },
+  earnFootLabel: { fontSize: 12, color: 'rgba(255,255,255,0.7)', fontWeight: '600' },
+  earnFootValue: { fontSize: 15, color: '#fff', fontWeight: '700', marginTop: 2 },
+  earnPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-    backgroundColor: Colors.tealPale,
+    paddingHorizontal: 10,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Colors.sunPale,
   },
-  activeDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Colors.teal },
-  activeText: { fontSize: 11, fontWeight: '700', color: Colors.teal },
-  trailTheme: { fontSize: 12, fontWeight: '600', color: Colors.amber },
-  trailTitle: { fontSize: 15, fontWeight: '800', color: Colors.ink, lineHeight: 20 },
-  trailMeta: { fontSize: 12, color: Colors.muted, fontWeight: '600' },
-  trailFoot: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 },
-  trailSold: { fontSize: 12, color: Colors.inkSoft, fontWeight: '700' },
-  trailCommission: { fontSize: 13, color: Colors.teal, fontWeight: '800' },
+  earnPillText: { fontSize: 12, fontWeight: '700', color: Colors.amber },
+
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 12 },
+  stat: {
+    width: '48.5%',
+    flexGrow: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 14,
+    borderRadius: 18,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  statIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  statValue: { fontSize: 18, fontWeight: '800', color: Colors.ink },
+  statLabel: { fontSize: 12, color: Colors.muted },
+
+  cta: { marginTop: 20, padding: 18, borderRadius: 22, backgroundColor: Colors.mintPale },
+  ctaIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: Colors.surface, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  ctaTitle: { fontSize: 17, fontWeight: '800', color: Colors.ink, letterSpacing: -0.2 },
+  ctaSub: { fontSize: 13.5, lineHeight: 19, color: Colors.inkSoft, marginTop: 4 },
+
+  section: { letterSpacing: -0.3, fontSize: 19, fontWeight: '700', color: Colors.ink, marginTop: 28, marginBottom: 12 },
+
+  top: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 20, backgroundColor: Colors.surface, ...Shadow.card },
+  topImg: { width: 64, height: 64, borderRadius: 14, backgroundColor: Colors.mint },
+  topTitle: { fontSize: 14.5, fontWeight: '800', color: Colors.ink, lineHeight: 19 },
+  topMeta: { fontSize: 12, color: Colors.muted, fontWeight: '600' },
+  topEarn: { fontSize: 13, color: Colors.teal, fontWeight: '800' },
+
+  card: { borderRadius: 18, backgroundColor: Colors.surface, paddingHorizontal: 14, borderWidth: 1, borderColor: Colors.border },
+  actRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+  actDivider: { borderBottomWidth: 1, borderBottomColor: Colors.border },
+  actIcon: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  actTitle: { fontSize: 14, fontWeight: '700', color: Colors.ink },
+  actSub: { fontSize: 12, color: Colors.muted, marginTop: 2 },
+  actAmount: { fontSize: 13, fontWeight: '800', color: Colors.teal },
+
+  emptyBox: { flexDirection: 'row', gap: 12, padding: 16, borderRadius: 18, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
+  empty: { flex: 1, fontSize: 13.5, lineHeight: 19, color: Colors.muted },
 });

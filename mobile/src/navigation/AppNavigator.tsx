@@ -24,6 +24,8 @@ import { MyPassesScreen } from '../screens/MyPassesScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
 import { CuratorScreen } from '../screens/CuratorScreen';
 import { CuratorNewTrailScreen } from '../screens/CuratorNewTrailScreen';
+import { CuratorTrailsScreen } from '../screens/CuratorTrailsScreen';
+import { CuratorProfileScreen } from '../screens/CuratorProfileScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -31,7 +33,8 @@ const Tab = createBottomTabNavigator();
 const TAB_ICONS: Record<string, [keyof typeof Ionicons.glyphMap, keyof typeof Ionicons.glyphMap]> = {
   ExploreTab: ['compass', 'compass-outline'],
   PassesTab: ['ticket', 'ticket-outline'],
-  CuratorTab: ['ribbon', 'ribbon-outline'],
+  CuratorHomeTab: ['grid', 'grid-outline'],
+  CuratorTrailsTab: ['map', 'map-outline'],
   ProfileTab: ['person', 'person-outline'],
 };
 
@@ -69,14 +72,20 @@ function BottomBar({ state, descriptors, navigation }: BottomTabBarProps) {
 function MainTabs() {
   const { t } = useLanguage();
   const { user } = useAuth();
+  // Curator accounts get their own workspace: they publish and earn from trails, they don't book them.
+  if (user?.curator_id) {
+    return (
+      <Tab.Navigator screenOptions={{ headerShown: false }} tabBar={(props) => <BottomBar {...props} />}>
+        <Tab.Screen name="CuratorHomeTab" component={CuratorScreen} options={{ tabBarLabel: t.curator.tabHome }} />
+        <Tab.Screen name="CuratorTrailsTab" component={CuratorTrailsScreen} options={{ tabBarLabel: t.curator.tabTrails }} />
+        <Tab.Screen name="ProfileTab" component={CuratorProfileScreen} options={{ tabBarLabel: t.tabs.profile }} />
+      </Tab.Navigator>
+    );
+  }
   return (
     <Tab.Navigator screenOptions={{ headerShown: false }} tabBar={(props) => <BottomBar {...props} />}>
       <Tab.Screen name="ExploreTab" component={HomeScreen} options={{ tabBarLabel: t.tabs.explore }} />
       <Tab.Screen name="PassesTab" component={MyPassesScreen} options={{ tabBarLabel: t.tabs.passes }} />
-      {/* Curator accounts also get their dashboard; they can still explore and book like any visitor. */}
-      {user?.curator_id ? (
-        <Tab.Screen name="CuratorTab" component={CuratorScreen} options={{ tabBarLabel: t.curator.tab }} />
-      ) : null}
       <Tab.Screen name="ProfileTab" component={ProfileScreen} options={{ tabBarLabel: t.tabs.profile }} />
     </Tab.Navigator>
   );

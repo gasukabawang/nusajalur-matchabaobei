@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   View,
   TouchableOpacity,
@@ -14,23 +14,19 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { Colors, TAB_BAR_SPACE } from '../theme/colors';
 import { apiService } from '../api/apiService';
-import { getActiveApiUrl } from '../api/client';
 import { UserTripHistory } from '../types';
 import { fmt } from '../i18n/translations';
-import { ServerSheet, serverLabel } from '../components/ServerSheet';
 import { EditProfileSheet } from '../components/EditProfileSheet';
-import { confirmAction } from '../utils/notify';
+import { AccountSettings } from '../components/AccountSettings';
 import { formatDate } from '../utils/format';
 
 export const ProfileScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const { user, logout } = useAuth();
-  const { t, language, setLanguage } = useLanguage();
+  const { t, language } = useLanguage();
   const insets = useSafeAreaInsets();
   const [stats, setStats] = useState<UserTripHistory | null>(null);
   const [loading, setLoading] = useState(true);
   const [editOpen, setEditOpen] = useState(false);
-  const [serverUrl, setServerUrl] = useState('');
-  const [serverOpen, setServerOpen] = useState(false);
 
   const loadStats = useCallback(async () => {
     try {
@@ -47,14 +43,6 @@ export const ProfileScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
       loadStats();
     }, [loadStats]),
   );
-
-  useEffect(() => {
-    getActiveApiUrl().then(setServerUrl);
-  }, []);
-
-  const handleLogout = async () => {
-    if (await confirmAction(t.profile.logout, t.profile.logoutAsk, t.profile.logout, t.common.cancel)) logout();
-  };
 
   const steps = stats?.total_steps_achieved ?? 0;
   const kcal = stats?.total_kcal_burned ?? 0;
@@ -131,51 +119,10 @@ export const ProfileScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
         </>
       )}
 
-      {/* Settings */}
-      <Text style={styles.section}>{t.profile.settings}</Text>
-      <View style={styles.card}>
-        <View style={styles.row}>
-          <Ionicons name="language-outline" size={20} color={Colors.inkSoft} />
-          <Text style={styles.rowLabel}>{t.profile.language}</Text>
-          <View style={styles.langToggle}>
-            {(['id', 'en'] as const).map((l) => (
-              <TouchableOpacity
-                key={l}
-                onPress={() => setLanguage(l)}
-                style={[styles.langOpt, language === l && styles.langOptOn]}
-                accessibilityRole="button"
-                accessibilityState={{ selected: language === l }}
-              >
-                <Text style={[styles.langText, language === l && styles.langTextOn]}>{l.toUpperCase()}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-        <View style={styles.divider} />
-        <TouchableOpacity style={styles.row} onPress={() => setServerOpen(true)}>
-          <Ionicons name="server-outline" size={20} color={Colors.inkSoft} />
-          <Text style={styles.rowLabel}>{t.profile.server}</Text>
-          <Text style={styles.rowValue}>{serverLabel(serverUrl, t.server)}</Text>
-          <Ionicons name="chevron-forward" size={18} color={Colors.muted} />
-        </TouchableOpacity>
-      </View>
-
-      <TouchableOpacity style={styles.logout} onPress={handleLogout} accessibilityRole="button">
-        <Text style={styles.logoutText}>{t.profile.logout}</Text>
-      </TouchableOpacity>
-
-      <Text style={styles.version}>{t.profile.version}</Text>
+      <AccountSettings onServerChanged={loadStats} />
 
       <EditProfileSheet visible={editOpen} onClose={() => setEditOpen(false)} />
 
-      <ServerSheet
-        visible={serverOpen}
-        onClose={() => setServerOpen(false)}
-        onChanged={(url) => {
-          setServerUrl(url);
-          loadStats();
-        }}
-      />
     </ScrollView>
   );
 };

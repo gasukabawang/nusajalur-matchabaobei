@@ -50,6 +50,12 @@ class PassService:
         self.trail_repo = TrailRepository(db)
 
     def purchase_pass(self, user: User, req: PassPurchaseRequest) -> PassDetailItem:
+        if user.curator_id:
+            # Curators publish trails and earn from them; booking is for traveler accounts.
+            raise ForbiddenException(
+                code="CURATOR_CANNOT_BUY",
+                message="Akun kurator tidak bisa membeli tiket. Gunakan akun penjelajah untuk berjalan.",
+            )
         trail = self.trail_repo.get_by_id(req.trail_id)
         if not trail:
             raise NotFoundException(

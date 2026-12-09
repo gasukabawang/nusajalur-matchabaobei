@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import List, Optional
 from pydantic import BaseModel, Field
 
@@ -14,17 +15,36 @@ class CuratorTrailSummary(BaseModel):
     est_kcal: int
     distance_km: float
     passes_sold: int
+    completed: int = Field(0, description="Tiket yang rutenya sudah diselesaikan penjelajah")
     checkins: int
     commission_idr: int = Field(..., description="Total alokasi 15% kurator dari tiket rute ini")
+
+
+class CuratorActivity(BaseModel):
+    kind: str = Field(..., description="SALE (tiket terjual) atau CHECKIN (penjelajah tiba di pos)")
+    at: datetime
+    trail_id: str
+    trail_title: str
+    waypoint_name: Optional[str] = None
+    amount_idr: Optional[int] = Field(None, description="Komisi kurator dari tiket ini (khusus SALE)")
 
 
 class CuratorDashboardResponse(BaseModel):
     curator: CuratorProfile
     trails_count: int
     passes_sold: int
+    completed: int = 0
+    walkers: int = Field(0, description="Jumlah penjelajah unik yang membeli tiket rute kurator")
     checkins: int
     commission_idr: int = Field(..., description="Total alokasi 15% kurator dari semua tiket")
+    commission_month_idr: int = Field(0, description="Komisi dari tiket yang dibeli bulan ini (WIB)")
     trails: List[CuratorTrailSummary]
+    recent_activity: List[CuratorActivity] = []
+
+
+class CuratorProfileUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=2, max_length=255)
+    bio: Optional[str] = Field(None, min_length=10, max_length=300)
 
 
 class NewWaypointRequest(BaseModel):

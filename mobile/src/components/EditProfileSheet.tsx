@@ -17,14 +17,23 @@ import { useAuth, isMissingEndpoint } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { errorText } from '../utils/errors';
 import { apiService } from '../api/apiService';
+import { CuratorProfileInfo } from '../types';
 
-export const EditProfileSheet: React.FC<{ visible: boolean; onClose: () => void }> = ({ visible, onClose }) => {
+export const EditProfileSheet: React.FC<{
+  visible: boolean;
+  onClose: () => void;
+  /** Curator accounts also edit the public bio shown on their trails. */
+  curatorBio?: string;
+  onCuratorSaved?: (c: CuratorProfileInfo) => void;
+}> = ({ visible, onClose, curatorBio, onCuratorSaved }) => {
+  const isCurator = curatorBio !== undefined;
   const { user, updateProfile } = useAuth();
   const { t, language } = useLanguage();
   const insets = useSafeAreaInsets();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [bio, setBio] = useState('');
   const [saving, setSaving] = useState(false);
   const [profileMsg, setProfileMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -38,22 +47,38 @@ export const EditProfileSheet: React.FC<{ visible: boolean; onClose: () => void 
     if (!visible) return;
     setName(user?.full_name ?? '');
     setEmail(user?.email ?? '');
+    setBio(curatorBio ?? '');
     setCurrentPw('');
     setNewPw('');
     setProfileMsg(null);
     setPwMsg(null);
   }, [visible]);
 
-  const changed = name.trim() !== (user?.full_name ?? '') || email.trim().toLowerCase() !== (user?.email ?? '');
+  const nameChanged = name.trim() !== (user?.full_name ?? '');
+  const bioChanged = isCurator && bio.trim() !== (curatorBio ?? '').trim();
+  const changed = nameChanged || email.trim().toLowerCase() !== (user?.email ?? '') || bioChanged;
 
   const saveProfile = async () => {
+    if (bioChanged && bio.trim().length < 10) {
+      setProfileMsg({ ok: false, text: t.curator.bioShort });
+      return;
+    }
     setSaving(true);
     setProfileMsg(null);
     try {
       const changes: { full_name?: string; email?: string } = {};
       if (name.trim() !== user?.full_name) changes.full_name = name.trim();
       if (email.trim().toLowerCase() !== user?.email) changes.email = email.trim();
-      const where = await updateProfile(changes);
+      let where: 'server' | 'device' = 'server';
+      if (changes.full_name || changes.email) where = await updateProfile(changes);
+      if (isCurator && (nameChanged || bioChanged)) {
+        // Keep the public curator name in step with the account name.
+        const c = await apiService.updateCuratorProfile({
+          ...(nameChanged ? { name: name.trim() } : {}),
+          ...(bioChanged ? { bio: bio.trim() } : {}),
+        });
+        onCuratorSaved?.(c);
+      }
       setProfileMsg({ ok: true, text: where === 'device' ? t.profile.savedDevice : t.profile.saved });
     } catch (err: any) {
       setProfileMsg({ ok: false, text: isMissingEndpoint(err) ? t.profile.emailUnavailable : errorText(err, t, language, t.common.error) });
@@ -108,6 +133,22 @@ export const EditProfileSheet: React.FC<{ visible: boolean; onClose: () => void 
                 autoCorrect={false}
               />
             </Field>
+            {isCurator && (
+              <View style={{ marginBottom: 14 }}>
+                <Text style={styles.label}>{t.curator.bio}</Text>
+                <View style={[styles.inputWrap, { height: 104, paddingVertical: 12, justifyContent: 'flex-start' }]}>
+                  <TextInput
+                    style={[styles.input, { textAlignVertical: 'top' }]}
+                    value={bio}
+                    onChangeText={setBio}
+                    placeholder={t.curator.bioPh}
+                    placeholderTextColor={Colors.muted}
+                    multiline
+                    maxLength={300}
+                  />
+                </View>
+              </View>
+            )}
             {profileMsg && <Message {...profileMsg} />}
             <PillButton
               label={t.profile.save}

@@ -17,17 +17,39 @@ export interface CuratorTrailSummary {
   est_kcal: number;
   distance_km: number;
   passes_sold: number;
+  completed?: number;
   checkins: number;
   commission_idr: number;
 }
 
+export interface CuratorActivity {
+  kind: 'SALE' | 'CHECKIN';
+  at: string;
+  trail_id: string;
+  trail_title: string;
+  waypoint_name?: string | null;
+  amount_idr?: number | null;
+}
+
+export interface CuratorProfileInfo {
+  id: string;
+  name: string;
+  bio: string;
+  avatar_url: string;
+  badge?: string | null;
+}
+
 export interface CuratorDashboard {
-  curator: { id: string; name: string; bio: string; avatar_url: string; badge?: string | null };
+  curator: CuratorProfileInfo;
   trails_count: number;
   passes_sold: number;
+  completed?: number;
+  walkers?: number;
   checkins: number;
   commission_idr: number;
+  commission_month_idr?: number;
   trails: CuratorTrailSummary[];
+  recent_activity?: CuratorActivity[];
 }
 
 export interface NewWaypointPayload {

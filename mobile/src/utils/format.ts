@@ -25,6 +25,19 @@ export function trailText(
 
 const locale = (lang: Language) => (lang === 'en' ? 'en-GB' : 'id-ID');
 
+/** "5 mnt lalu" / "5m ago" style, falling back to a date after a week. */
+export const timeAgo = (iso: string, lang: Language) => {
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  const id = lang === 'id';
+  if (mins < 1) return id ? 'baru saja' : 'just now';
+  if (mins < 60) return id ? `${mins} mnt lalu` : `${mins}m ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return id ? `${hrs} jam lalu` : `${hrs}h ago`;
+  const days = Math.round(hrs / 24);
+  if (days < 7) return id ? `${days} hari lalu` : `${days}d ago`;
+  return formatDate(iso, lang);
+};
+
 export const formatDate = (iso: string, lang: Language) =>
   new Date(iso).toLocaleDateString(locale(lang), { day: 'numeric', month: 'short', year: 'numeric' });
 

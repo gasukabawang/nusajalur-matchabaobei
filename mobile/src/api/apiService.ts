@@ -115,6 +115,10 @@ export const apiService = {
     return api.get('/curator/me');
   },
 
+  updateCuratorProfile: async (changes: { name?: string; bio?: string }): Promise<import('../types').CuratorProfileInfo> => {
+    return api.patch('/curator/me', changes);
+  },
+
   createCuratorTrail: async (payload: import('../types').NewTrailPayload): Promise<Trail> => {
     return api.post<Trail>('/curator/trails', payload);
   },

@@ -663,6 +663,34 @@ paths:
                 $ref: '#/components/schemas/CuratorDashboardResponse'
       security:
       - HTTPBearer: []
+    patch:
+      tags:
+      - Curator (Trail Composer)
+      summary: Ubah Profil Publik Kurator
+      description: Ubah nama tampilan dan bio kurator yang tampil di halaman detail
+        rute.
+      operationId: update_curator_profile_api_v1_curator_me_patch
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CuratorProfileUpdate'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CuratorProfile'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
   /api/v1/curator/trails:
     post:
       tags:
@@ -928,6 +956,40 @@ components:
       - id
       - title
       title: CulturalStoryItem
+    CuratorActivity:
+      properties:
+        kind:
+          type: string
+          title: Kind
+          description: SALE (tiket terjual) atau CHECKIN (penjelajah tiba di pos)
+        at:
+          type: string
+          format: date-time
+          title: At
+        trail_id:
+          type: string
+          title: Trail Id
+        trail_title:
+          type: string
+          title: Trail Title
+        waypoint_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Waypoint Name
+        amount_idr:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Amount Idr
+          description: Komisi kurator dari tiket ini (khusus SALE)
+      type: object
+      required:
+      - kind
+      - at
+      - trail_id
+      - trail_title
+      title: CuratorActivity
     CuratorDashboardResponse:
       properties:
         curator:
@@ -938,6 +1000,15 @@ components:
         passes_sold:
           type: integer
           title: Passes Sold
+        completed:
+          type: integer
+          title: Completed
+          default: 0
+        walkers:
+          type: integer
+          title: Walkers
+          description: Jumlah penjelajah unik yang membeli tiket rute kurator
+          default: 0
         checkins:
           type: integer
           title: Checkins
@@ -945,11 +1016,22 @@ components:
           type: integer
           title: Commission Idr
           description: Total alokasi 15% kurator dari semua tiket
+        commission_month_idr:
+          type: integer
+          title: Commission Month Idr
+          description: Komisi dari tiket yang dibeli bulan ini (WIB)
+          default: 0
         trails:
           items:
             $ref: '#/components/schemas/CuratorTrailSummary'
           type: array
           title: Trails
+        recent_activity:
+          items:
+            $ref: '#/components/schemas/CuratorActivity'
+          type: array
+          title: Recent Activity
+          default: []
       type: object
       required:
       - curator
@@ -985,6 +1067,24 @@ components:
       - bio
       - avatar_url
       title: CuratorProfile
+    CuratorProfileUpdate:
+      properties:
+        name:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 2
+          - type: 'null'
+          title: Name
+        bio:
+          anyOf:
+          - type: string
+            maxLength: 300
+            minLength: 10
+          - type: 'null'
+          title: Bio
+      type: object
+      title: CuratorProfileUpdate
     CuratorTrailSummary:
       properties:
         id:
@@ -1016,6 +1116,11 @@ components:
         passes_sold:
           type: integer
           title: Passes Sold
+        completed:
+          type: integer
+          title: Completed
+          description: Tiket yang rutenya sudah diselesaikan penjelajah
+          default: 0
         checkins:
           type: integer
           title: Checkins
