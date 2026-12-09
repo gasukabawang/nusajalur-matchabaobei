@@ -1,6 +1,6 @@
-# NusaJalur — Jelajahi Warisan Budaya Nusantara Sambil Berjalan Kaki
+# NusaJalur — Jelajahi Warisan Budaya Bandung Sambil Berjalan Kaki
 
-> **Tugas 2 — II3160 Teknologi Sistem Terintegrasi (TST)**  
+> **Tugas 2 — II3160 Teknologi Sistem Terintegrasi (TST)**
 > Kelas K01 · Subdomain: `matchabaobei` · Base URL Publik: `https://matchabaobei.stei.fun/api/v1`
 
 ---
@@ -8,90 +8,128 @@
 ## 📑 Daftar Isi
 
 1. [Gambaran Proyek](#gambaran-proyek)
-2. [Arsitektur Container & Infrastruktur STB](#arsitektur-container--infrastruktur-stb)
-3. [Struktur Direktori](#struktur-direktori)
-4. [Prasyarat](#prasyarat)
-5. [Cara Menjalankan (Lokal)](#cara-menjalankan-lokal)
-6. [Deploy ke STB Armbian (Produksi)](#deploy-ke-stb-armbian-produksi)
-7. [Daftar Endpoint API](#daftar-endpoint-api)
-8. [Contoh Request & Response (curl)](#contoh-request--response-curl)
-9. [Cara Mendapatkan API Key (B2B)](#cara-mendapatkan-api-key-b2b)
-10. [Panduan Aplikasi Mobile (Expo)](#panduan-aplikasi-mobile-expo)
-11. [Kredensial Demo](#kredensial-demo)
-12. [Daftar Lengkap Rute Budaya (Bandung & Jakarta)](#daftar-lengkap-rute-budaya-bandung--jakarta)
-13. [Lisensi](#lisensi)
+2. [Peran Pengguna: Penjelajah & Kurator](#peran-pengguna-penjelajah--kurator)
+3. [Aturan Bisnis Utama](#aturan-bisnis-utama)
+4. [Arsitektur Container & Infrastruktur STB](#arsitektur-container--infrastruktur-stb)
+5. [Struktur Direktori](#struktur-direktori)
+6. [Prasyarat](#prasyarat)
+7. [Cara Menjalankan (Lokal)](#cara-menjalankan-lokal)
+8. [Deploy & Update di STB Armbian (Produksi)](#deploy--update-di-stb-armbian-produksi)
+9. [Daftar Endpoint API](#daftar-endpoint-api)
+10. [Contoh Request & Response (curl)](#contoh-request--response-curl)
+11. [Integrasi dengan Kelompok Lain](#integrasi-dengan-kelompok-lain)
+12. [Cara Mendapatkan API Key (B2B)](#cara-mendapatkan-api-key-b2b)
+13. [Panduan Aplikasi Mobile (Expo)](#panduan-aplikasi-mobile-expo)
+14. [Kredensial Demo](#kredensial-demo)
+15. [Daftar Rute Budaya Bandung](#daftar-rute-budaya-bandung)
+16. [Lisensi](#lisensi)
 
 ---
 
 ## Gambaran Proyek
 
-**NusaJalur** adalah platform wisata jalan kaki budaya-kebugaran terintegrasi yang menghubungkan penjelajah urban dengan rute-rute bersejarah terkurasi di **Kota Bandung** dan **DKI Jakarta**. Dilengkapi dengan verifikasi GPS check-in (geofencing), pembukaan narasi cerita sejarah interaktif, voucher promo UMKM lokal, serta skema transparansi bagi hasil digital pass (70% voucher UMKM, 15% kurator lokal, 15% platform).
+**NusaJalur** adalah platform wisata jalan kaki budaya dan kebugaran di **Kota Bandung**. Penjelajah membeli *Digital Trail Pass* untuk rute yang disusun kurator lokal, berjalan mandiri (*self-guided*) dari pos ke pos, lalu melakukan **check-in GPS** (geofencing) di setiap pos untuk membuka cerita sejarah dan **voucher UMKM** di sekitarnya. Hasil penjualan tiket dibagi secara transparan: **70% UMKM mitra, 15% kurator lokal, 15% platform**.
 
 ### Stack Teknologi
 
 | Komponen | Teknologi |
 |----------|-----------|
-| Backend API | FastAPI (Python 3.11 / Python 3.13) |
-| Database | SQLite (WAL mode, Thread-Safe, Zero-Overhead) |
-| Auth Mobile | JWT Bearer Token (bcrypt password hash) |
-| Auth B2B Integrasi | X-API-Key (SHA-256 hash storage) |
+| Backend API | FastAPI (Python 3.11 di container, 3.13 untuk lokal) |
+| Database | SQLite (WAL mode); kolom baru ditambahkan otomatis saat startup (`ensure_schema`) |
+| Auth Mobile | JWT Bearer Token (password di-hash bcrypt) |
+| Auth B2B Integrasi | `X-API-Key` (disimpan sebagai hash SHA-256) |
 | Reverse Proxy (Host) | Nginx Host (Port 80) di STB HG680P |
 | Reverse Proxy (Docker) | Nginx 1.28-alpine (`gateway`, Port 8090:80) |
-| Tunnel | Cloudflare Tunnel (`cloudflared` systemd service di host STB) |
-| Storage Docker | `/mnt/usb/docker` (External USB Data-Root) |
-| Mobile App | React Native / Expo SDK 58 (TypeScript, i18n ID/EN) |
-| Target Arsitektur | `linux/arm64` (STB HG680P 2GB RAM Armbian) |
+| Tunnel | Cloudflare Tunnel (`cloudflared`) |
+| Storage Docker | `/mnt/usb/docker` (data-root di USB eksternal) |
+| Mobile App | Expo SDK 58 / React Native 0.88 (TypeScript, dwibahasa ID/EN) |
+| Data eksternal | Open-Meteo (cuaca), API kelompok 1, 2, 3, foto Wikimedia Commons |
+| Target Arsitektur | `linux/arm64` (STB HG680P 2GB RAM, Armbian) |
+
+---
+
+## Peran Pengguna: Penjelajah & Kurator
+
+Aplikasi punya dua jenis akun dengan tampilan yang berbeda.
+
+### 🚶 Penjelajah (wisatawan)
+Tab: **Jelajah · Tiket · Profil**
+- Mencari rute (tema, rute terdekat dari lokasi), melihat detail rute, cuaca, event budaya sekitar, info keamanan & apotek terdekat.
+- Memilih tanggal & jam kunjungan, membeli pass, lalu check-in GPS di tiap pos.
+- Tombol **Google Maps** untuk navigasi jalan kaki ke tiap pos atau seluruh rute.
+- Riwayat tiket (Aktif / Selesai, termasuk label **Kedaluwarsa**) dan statistik langkah & kalori.
+
+### 🎖️ Kurator lokal
+Tab: **Beranda · Rute saya · Profil**
+- **Beranda:** komisi bulan ini & total komisi (15%), jumlah rute, tiket terjual, penjelajah unik, check-in, rute terlaris, dan aktivitas terbaru (tiket terjual / check-in).
+- **Rute saya:** daftar rute yang dikelola beserta performa per rute; tombol **Buat rute baru** (3–10 pos, cerita sejarah, UMKM mitra, promo).
+- **Profil:** profil publik (nama & bio yang tampil di detail rute, bisa diedit), penjelasan pembagian hasil 70/15/15, dan panduan kurator.
+- Kurator **tidak bisa membeli tiket**; detail rute tampil dalam *mode pratinjau*.
+- Daftar sebagai kurator langsung dari layar **Daftar** (pilih "Kurator lokal"), atau masuk cepat dengan tombol **Demo kurator**.
+
+---
+
+## Aturan Bisnis Utama
+
+| Aturan | Keterangan |
+|--------|------------|
+| **Harga tiket** | `harga dasar rute (Rp15.000–25.000) + Rp5.000 × jumlah pos` |
+| **Diskon off-peak** | −20% untuk jam kunjungan 05:00–08:30 |
+| **Event demand** | Harga dikali *multiplier* event budaya terdekat (data Kel 3), kecuali peluang hujan ≥ 70% |
+| **Reschedule gratis** | Ditandai bila peluang hujan ≥ 70% atau ada peringatan bahaya aktif (Kel 2) |
+| **Pembagian hasil** | 70% UMKM · 15% kurator · 15% platform (dihitung per tiket) |
+| **Masa berlaku pass** | Hanya pada tanggal kunjungan (WIB). Lewat tanggal → status `EXPIRED`; sebelum tanggal → `PASS_NOT_YET_VALID` |
+| **Jadwal** | Tidak bisa memesan tanggal lampau atau jam yang sudah lewat hari ini (`VISIT_DATE_IN_PAST`, `VISIT_TIME_PASSED`) |
+| **Check-in GPS** | Valid bila jarak Haversine ke pos ≤ radius pos (20–150 m) |
+| **Akun kurator** | Tidak bisa membeli tiket (`CURATOR_CANNOT_BUY`) |
 
 ---
 
 ## Arsitektur Container & Infrastruktur STB
 
-Infrastruktur NusaJalur dioptimalkan khusus untuk perangkat berdaya rendah **STB Fiberhome HG680P (Quad-Core ARM Cortex-A53, RAM 2GB, OS Armbian Linux)**.
+Infrastruktur dioptimalkan untuk **STB Fiberhome HG680P (Quad-Core ARM Cortex-A53, RAM 2GB, Armbian Linux)**.
 
 ```
- Internet (Pengguna Mobile / Integrasi B2B)
+ Internet (Aplikasi Mobile / Integrasi B2B)
                       │
-                      ▼ HTTPS (Port 443)
-       Cloudflare Edge & CDN (SSL, DDoS Protection)
+                      ▼ HTTPS (443)
+       Cloudflare Edge (SSL, DDoS Protection)
                       │
-                      ▼ QUIC / HTTP2 Tunnel
- ┌────────────────────┼────────────────────────────────────────────────────────┐
- │ STB HG680P Armbian │                                                        │
- │                    ▼                                                        │
- │ ┌──────────────────────────────────────┐                                    │
- │ │ cloudflared.service (Host Service)   │ (TUNNEL_TOKEN systemd)             │
- │ └──────────────────┬───────────────────┘                                    │
- │                    ▼ HTTP (Port 80)                                         │
- │ ┌──────────────────────────────────────┐                                    │
- │ │ Nginx Host Reverse Proxy (Port 80)   │ (Meneruskan rute /api/*)           │
- │ └──────────────────┬───────────────────┘                                    │
- │                    ▼ HTTP (Port 8090)                                       │
- │ ┌──────────────────┴──────────────────────────────────────────────────────┐ │
- │ │ Docker Engine (data-root: /mnt/usb/docker pada Flashdisk/SSD Eksternal) │ │
- │ │                                                                         │ │
- │ │  ┌─────────────────────────┐               ┌──────────────────────────┐ │ │
- │ │  │ gateway                 │               │ core-service             │ │ │
- │ │  │ (nginx:1.28-alpine)     │──────────────▶│ (FastAPI + SQLite WAL)   │ │ │
- │ │  │ Port: 8090 -> 80        │   HTTP :8000  │ Port: 8000               │ │ │
- │ │  │ Mem Limit: 64M, CPU: 0.25│              │ Mem Limit: 256M, CPU: 0.5│ │ │
- │ │  │ - Rate Limit 60 req/min │               │ - 11 Rute Bandung & Jkt  │ │ │
- │ │  │ - Real-IP: CF-Connecting│               │ - JWT & X-API-Key Auth   │ │ │
- │ │  │ - JSON Access Log       │               │ - Haversine Geofencing   │ │ │
- │ │  └─────────────────────────┘               └─────────────┬────────────┘ │ │
- │ │                                                          │              │ │
- │ └──────────────────────────────────────────────────────────┼──────────────┘ │
- │                                                            ▼                │
- │                           SQLite DB (WAL Mode) : backend/data/nusajalur.db  │
- └─────────────────────────────────────────────────────────────────────────────┘
+                      ▼ Cloudflare Tunnel
+ ┌────────────────────┼─────────────────────────────────────────────────────────┐
+ │ STB HG680P Armbian ▼                                                         │
+ │ ┌──────────────────────────────────────┐                                     │
+ │ │ cloudflared                          │                                     │
+ │ └──────────────────┬───────────────────┘                                     │
+ │                    ▼ HTTP (80)                                               │
+ │ ┌──────────────────────────────────────┐                                     │
+ │ │ Nginx Host (meneruskan /api/*)       │                                     │
+ │ └──────────────────┬───────────────────┘                                     │
+ │                    ▼ HTTP (8090)                                             │
+ │ ┌──────────────────┴───────────────────────────────────────────────────────┐ │
+ │ │ Docker Engine (data-root: /mnt/usb/docker)                               │ │
+ │ │  ┌──────────────────────────┐            ┌──────────────────────────────┐│ │
+ │ │  │ gateway (nginx:1.28)     │───────────▶│ core-service (FastAPI)       ││ │
+ │ │  │ 64M RAM · 0.25 CPU       │  HTTP:8000 │ 256M RAM · 0.5 CPU           ││ │
+ │ │  │ - Rate limit 60 req/mnt  │            │ - 20 rute Bandung            ││ │
+ │ │  │ - Media 300 req/mnt      │            │ - JWT & X-API-Key            ││ │
+ │ │  │ - Real-IP CF-Connecting  │            │ - Geofencing Haversine       ││ │
+ │ │  │ - JSON access log        │            │ - Relay foto Wikimedia       ││ │
+ │ │  └──────────────────────────┘            └───────────────┬──────────────┘│ │
+ │ └──────────────────────────────────────────────────────────┼───────────────┘ │
+ │                                                            ▼                 │
+ │                          SQLite (WAL) : backend/data/nusajalur.db            │
+ └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### Penjelasan Komponen Produksi:
+1. **cloudflared:** meneruskan `https://matchabaobei.stei.fun/api/*` ke Nginx host.
+2. **Nginx Host:** proxy dari port 80 ke container `gateway` di port 8090.
+3. **gateway (Nginx 1.28-alpine):** CORS, rate limiting 60 req/menit per IP asli (`CF-Connecting-IP`), zona khusus 300 req/menit untuk `/api/v1/media/`, dan log JSON.
+4. **core-service (FastAPI):** seluruh logika bisnis, SQLite WAL, integrasi API kelompok lain, dan relay foto.
+5. **USB storage:** data-root Docker di `/mnt/usb/docker` agar eMMC STB awet.
 
-1. **Cloudflared Host Service:** Berjalan langsung di host Armbian (`/etc/systemd/system/cloudflared.service`). Meneruskan subdomain resmi `https://matchabaobei.stei.fun` secara spesifik pada path `/api/*` ke port `80` Nginx Host.
-2. **Nginx Host Proxy:** Menerima trafik dari Cloudflare Tunnel pada port 80 dan melakukan proxy pass ke container `gateway` di port `8090`.
-3. **Container `gateway` (Nginx 1.28-alpine):** Menangani CORS headers, proteksi rate-limiting 60 req/menit berbasis header asli `CF-Connecting-IP`, serta rotasi log JSON terstruktur.
-4. **Container `core-service` (FastAPI Python 3.11):** Menjalankan aplikasi microservice, SQLite WAL mode, algoritma off-peak pricing, dan Haversine Geofencing.
-5. **Penyimpanan Eksternal USB (`/mnt/usb/docker`):** Daemon Docker diatur menggunakan direktori `/mnt/usb/docker` via `/etc/docker/daemon.json` untuk menjaga stabilitas penyimpanan internal (eMMC) STB.
+### Relay foto Wikimedia
+Wikimedia menolak *User-Agent* bawaan Android (`okhttp`), sehingga foto rute tidak tampil di Expo Go Android. Aplikasi Android mengambil foto lewat `GET /api/v1/media/wikimedia/{path}`. Backend mengambilnya dengan User-Agent yang sah, menyimpan cache di memori (±12 MB), dan mengirim `Cache-Control` 30 hari. iOS dan web tetap memuat langsung dari Wikimedia.
 
 ---
 
@@ -99,137 +137,130 @@ Infrastruktur NusaJalur dioptimalkan khusus untuk perangkat berdaya rendah **STB
 
 ```
 NusaJalur-matchabaobei/
-├── backend/                    # Backend FastAPI microservice
+├── backend/
 │   ├── app/
-│   │   ├── main.py             # Inisialisasi FastAPI & Router
-│   │   ├── core/               # Konfigurasi Pydantic, Security, Haversine Utils
-│   │   ├── domain/             # ORM Models (User, Trail, Waypoint, Pass) & DTO Schemas
-│   │   ├── infrastructure/     # Database WAL & Repositories (Trail, Pass, User, ApiKey)
-│   │   ├── application/        # Business Logic Services (Trail, Pricing, Pass, Public)
-│   │   └── api/v1/endpoints/   # Route Controllers (Health, Auth, Trails, Passes, Public)
+│   │   ├── main.py                 # Inisialisasi FastAPI, router, ensure_schema()
+│   │   ├── core/                   # Config, security, exceptions, utils (Haversine, harga, bagi hasil)
+│   │   ├── domain/                 # Model ORM (User, Curator, Trail, Waypoint, Pass, Checkin, ApiKey) & schema DTO
+│   │   ├── infrastructure/         # Database & repository
+│   │   ├── application/            # Service: auth, trail, pricing, pass, curator, integrasi, public
+│   │   └── api/v1/endpoints/       # health, auth, users, trails, passes, curator, media, public
 │   ├── docker/
-│   │   ├── core/Dockerfile     # Image Python 3.11-slim kompatibel ARM64 & AMD64
-│   │   └── gateway/nginx.conf  # Konfigurasi reverse proxy Nginx internal
+│   │   ├── core/Dockerfile         # Python 3.11-slim (ARM64 & AMD64)
+│   │   └── gateway/nginx.conf      # Reverse proxy & rate limit
 │   ├── scripts/
-│   │   ├── seed.py             # Seeding 11 Rute Bandung & Jakarta + Demo User + API Key
-│   │   ├── export_openapi.py   # Eksportir otomatis skema openapi.yaml
-│   │   └── test_api.py         # Test suite komprehensif (100% PASS)
-│   ├── data/                   # Penyimpanan file nusajalur.db (SQLite)
+│   │   ├── seed.py                 # 20 rute, 3 kurator, akun demo & kurator, API key (aman dijalankan ulang)
+│   │   ├── export_openapi.py       # Menulis openapi.yaml (root & backend)
+│   │   └── test_api.py             # Pengujian endpoint
+│   ├── data/                       # nusajalur.db
 │   ├── requirements.txt
-│   ├── docker-compose.yml
-│   └── README.md
-├── mobile/                     # React Native / Expo Mobile App
+│   └── docker-compose.yml          # core-service, gateway, tunnel
+├── mobile/
 │   ├── src/
-│   │   ├── screens/            # AuthScreen, HomeScreen, TrailDetailScreen, CheckinScreen, dll.
-│   │   ├── navigation/         # AppNavigator (Native Stack & Bottom Tabs)
-│   │   ├── context/            # AuthContext & LanguageContext (i18n ID/EN)
-│   │   ├── i18n/               # Kamus translasi dwibahasa
-│   │   ├── api/                # API Client & Services
-│   │   └── theme/              # Warna Sage Green + Warm Cream
+│   │   ├── screens/                # Welcome, Auth, Home, TrailDetail, Checkin, MyPasses, Profile,
+│   │   │                           # Curator (Beranda), CuratorTrails, CuratorProfile, CuratorNewTrail
+│   │   ├── components/             # UI kit, AccountSettings, EditProfileSheet, ServerSheet, dll.
+│   │   ├── navigation/             # Tab penjelajah vs tab kurator
+│   │   ├── context/                # AuthContext, LanguageContext
+│   │   ├── hooks/                  # usePartnerData, useCuratorDashboard
+│   │   ├── i18n/                   # Kamus ID/EN (termasuk pesan error backend)
+│   │   ├── api/                    # API client & service
+│   │   ├── utils/                  # format, image (relay Android), maps, pass, errors
+│   │   └── theme/                  # Warna & aset foto rute
 │   ├── App.js
-│   ├── app.json
-│   ├── package.json
-│   └── README.md
-├── docker-compose.yml          # Compose root STB
-├── openapi.yaml                # Dokumentasi OpenAPI 3.0 statis
+│   └── app.json
+├── openapi.yaml                    # Spesifikasi OpenAPI (hasil export_openapi.py)
 ├── .env.example
-├── .gitignore
-└── README.md                   # Dokumentasi Utama
+└── README.md
 ```
 
 ---
 
 ## Prasyarat
 
-- **Python 3.11+** atau **Python 3.13**
+- **Python 3.11+**
 - **Node.js 18+** & npm
-- **Docker & Docker Compose** (dukungan arsitektur `linux/arm64` atau `linux/amd64`)
-- Smartphone dengan aplikasi **Expo Go** (Android / iOS)
+- **Docker & Docker Compose** (`linux/arm64` atau `linux/amd64`)
+- HP dengan aplikasi **Expo Go** (Android / iOS)
 
 ---
 
 ## Cara Menjalankan (Lokal)
 
-### 1. Backend Service
+### 1. Backend
 
 ```bash
-# Clone repositori
 git clone https://github.com/gasukabawang/nusajalur-matchabaobei.git
 cd nusajalur-matchabaobei
 
-# Install dependencies backend
 pip install -r backend/requirements.txt
+cp .env.example .env            # isi JWT_SECRET_KEY & API key kelompok partner
 
-# Buat environment file
-cp .env.example .env
-
-# Isi data awal (11 rute Bandung & Jakarta, akun demo, API key)
+# Data awal: 20 rute, kurator, akun demo, API key
 python backend/scripts/seed.py
 
-# Jalankan server FastAPI
 python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
 ```
 
-* API Base URL Lokal: `http://localhost:8000/api/v1`
-* Portal Integrasi B2B & Swagger UI (Lokal / Publik): `http://localhost:8000/api/docs` · `https://matchabaobei.stei.fun/api/docs`
+- API lokal: `http://localhost:8000/api/v1`
+- Swagger UI: `http://localhost:8000/api/docs` · publik: `https://matchabaobei.stei.fun/api/docs`
 
-### 2. Mobile App (Expo Go)
+### 2. Mobile (Expo Go)
 
 ```bash
 cd mobile
 npm install
-npx expo start
+npx expo start          # tambahkan --tunnel bila HP & laptop beda jaringan, -c untuk hapus cache
 ```
-* Buka aplikasi **Expo Go** di HP dan scan QR Code yang tampil di terminal.
+Scan QR Code di terminal dengan **Expo Go**.
 
 ---
 
-## Deploy ke STB Armbian (Produksi)
+## Deploy & Update di STB Armbian (Produksi)
 
-### 1. Konfigurasi Docker USB Storage di STB
+> ⚠️ STB harus menjalankan branch **`main`**. Branch `integrasi` adalah branch kerja mobile dan digabung ke `main` lewat Pull Request.
 
-Untuk menghemat penyimpanan eMMC STB, arahkan `data-root` Docker ke USB Flashdisk:
+### Update rutin (setelah ada perubahan di `main`)
+
+```bash
+cd ~/nusajalur-matchabaobei/backend
+git checkout main
+git pull origin main
+docker compose up -d --build core-service
+docker compose restart gateway                          # bila nginx.conf berubah
+docker compose exec core-service python scripts/seed.py # bila data seed berubah
+```
+
+- Saat build, langkah `COPY app/ ./app/` **tidak boleh** `CACHED`; kalau masih `CACHED`, berarti kode belum ter-pull.
+- `seed.py` aman dijalankan ulang: data yang sudah ada diperbarui (termasuk koordinat pos), bukan diduplikasi.
+- Bila `git checkout main` gagal karena perubahan lokal (mis. `docker-compose.yml` khusus STB): `git stash` → `git checkout main` → `git pull` → `git stash pop`.
+
+### Setup awal STB
+
+**1. Docker di USB:**
 ```bash
 sudo mkdir -p /mnt/usb/docker
 sudo nano /etc/docker/daemon.json
 ```
-Isi konfigurasi berikut:
 ```json
 {
   "data-root": "/mnt/usb/docker",
   "log-driver": "json-file",
-  "log-opts": {
-    "max-size": "10m",
-    "max-file": "3"
-  }
+  "log-opts": { "max-size": "10m", "max-file": "3" }
 }
 ```
-Restart daemon Docker:
 ```bash
 sudo systemctl restart docker
 ```
 
-### 2. Menjalankan Container NusaJalur
-
-Di dalam folder proyek di STB:
+**2. Jalankan container:**
 ```bash
-# Buat file .env dari template
-cp .env.example .env
-nano .env
-
-# Jalankan seeding data awal
-docker compose run --rm core-service python /app/scripts/seed.py
-
-# Ekspor skema OpenAPI terbaru
-docker compose run --rm core-service python /app/scripts/export_openapi.py
-
-# Jalankan seluruh container di background
+cp .env.example .env && nano .env
 docker compose up -d --build
+docker compose exec core-service python scripts/seed.py
 ```
 
-### 3. Konfigurasi Nginx Host & Cloudflared di STB
-
-Konfigurasi Nginx Host (`/etc/nginx/sites-available/matchabaobei`):
+**3. Nginx host** (`/etc/nginx/sites-available/matchabaobei`):
 ```nginx
 server {
     listen 80;
@@ -249,7 +280,7 @@ server {
 }
 ```
 
-Jalankan Cloudflared service sebagai systemd:
+**4. Cloudflared:**
 ```bash
 sudo systemctl enable cloudflared
 sudo systemctl restart cloudflared
@@ -259,56 +290,67 @@ sudo systemctl restart cloudflared
 
 ## Daftar Endpoint API
 
-Semua endpoint berawalan prefix: `/api/v1`
+Semua endpoint berawalan `/api/v1`. Spesifikasi lengkap ada di [`openapi.yaml`](openapi.yaml) dan Swagger UI.
 
-### 1. Endpoint Publik
+### 1. Publik
 
-| Method | Endpoint | Deskripsi | Autentikasi |
-|--------|----------|-----------|-------------|
-| `GET` | `/health` | Memeriksa status kesehatan server | Tanpa Auth |
-| `POST` | `/auth/register` | Mendaftarkan pengguna baru mobile | Tanpa Auth |
-| `POST` | `/auth/login` | Autentikasi pengguna & penerbitan JWT | Tanpa Auth |
+| Method | Endpoint | Deskripsi | Auth |
+|--------|----------|-----------|------|
+| `GET` | `/health` | Status server | — |
+| `POST` | `/auth/register` | Daftar akun baru; `as_curator: true` sekaligus membuat profil kurator | — |
+| `POST` | `/auth/login` | Login & terbitkan JWT | — |
+| `GET` | `/media/wikimedia/{path}` | Relay foto Wikimedia Commons (untuk Android) | — |
 
-### 2. Endpoint Mobile Pengguna (JWT Bearer Token)
+### 2. Pengguna & Penjelajah (JWT)
 
-| Method | Endpoint | Deskripsi | Autentikasi |
-|--------|----------|-----------|-------------|
-| `GET` | `/trails` | Daftar rute jalan budaya (filter: `city`, `theme`, `max_duration_min`, `lat`, `lon`) | `Bearer <JWT>` |
-| `GET` | `/trails/{trail_id}` | Detail rute beserta titik waypoints dan radius GPS | `Bearer <JWT>` |
-| `GET` | `/trails/{trail_id}/pricing` | Perhitungan harga dinamis (diskon 20% off-peak pagi) | `Bearer <JWT>` |
-| `POST` | `/passes` | Pembelian Digital Trail Pass (simulasi lunas & pembagian alokasi komisi) | `Bearer <JWT>` |
-| `POST` | `/passes/{pass_id}/checkins` | Verifikasi GPS Check-in pos wisata, unlock cerita & voucher | `Bearer <JWT>` |
-| `GET` | `/users/me/trips` | Riwayat pembelian tiket pass & statistik langkah/kalori pengguna | `Bearer <JWT>` |
+| Method | Endpoint | Deskripsi |
+|--------|----------|-----------|
+| `GET` | `/users/me` | Profil pengguna (termasuk `curator_id` bila akun kurator) |
+| `PUT` | `/users/me` | Ubah nama / email |
+| `PUT` | `/users/me/password` | Ganti kata sandi |
+| `GET` | `/users/me/trips` | Riwayat tiket & total langkah / kalori |
+| `GET` | `/trails` | Daftar rute (filter `city`, `theme`, `max_duration_min`, `lat`, `lon`) |
+| `GET` | `/trails/{trail_id}` | Detail rute & pos |
+| `GET` | `/trails/{trail_id}/pricing` | Harga dinamis (`visit_time`, `visit_date`) + risiko hujan & event |
+| `GET` | `/trails/{trail_id}/cultural-context` | Konteks budaya & event terdekat (Kel 3) |
+| `GET` | `/trails/{trail_id}/health-support` | Fasilitas kesehatan, apotek & peringatan bahaya (Kel 2) |
+| `GET` | `/trails/{trail_id}/nearby-places` | Tempat wisata di sekitar rute (Kel 1) |
+| `POST` | `/passes` | Beli Digital Trail Pass (ditolak untuk akun kurator) |
+| `POST` | `/passes/{pass_id}/checkins` | Check-in GPS di pos, membuka cerita & voucher |
 
-### 3. Endpoint Integrasi B2B Server-to-Server (`X-API-Key`)
+### 3. Kurator (JWT akun kurator)
 
-| Method | Endpoint | Deskripsi | Autentikasi |
-|--------|----------|-----------|-------------|
-| `GET` | `/public/destinations-nearby` | Titik wisata & UMKM terdekat berdasarkan radius meter (`lat`, `lon`, `radius_m`) | Header `X-API-Key` |
-| `GET` | `/public/measured-trails` | Rute jalan budaya terukur untuk kelompok kesehatan (`min_kcal`, `max_kcal`) | Header `X-API-Key` |
+| Method | Endpoint | Deskripsi |
+|--------|----------|-----------|
+| `GET` | `/curator/me` | Dasbor: rute kelolaan, tiket terjual, penjelajah, check-in, komisi total & bulan ini, aktivitas terbaru |
+| `PATCH` | `/curator/me` | Ubah nama tampilan & bio kurator |
+| `POST` | `/curator/trails` | Terbitkan rute baru (3–10 pos, harga dasar Rp15.000–25.000, koordinat dalam Bandung Raya) |
+
+Akun non-kurator mendapat `403 NOT_A_CURATOR`.
+
+### 4. Integrasi B2B (`X-API-Key`)
+
+| Method | Endpoint | Deskripsi |
+|--------|----------|-----------|
+| `GET` | `/public/destinations-nearby` | Pos wisata & UMKM terdekat (`lat`, `lon`, `radius_m`) |
+| `GET` | `/public/measured-trails` | Rute terukur untuk kelompok kesehatan (`min_kcal`, `max_kcal`) |
+
+### Format error
+
+Semua error memakai format yang sama; aplikasi mobile menerjemahkan `code` ke bahasa yang dipilih pengguna.
+```json
+{ "error": { "code": "PASS_EXPIRED", "message": "..." } }
+```
 
 ---
 
 ## Contoh Request & Response (curl)
 
-### 1. Health Check
-```bash
-curl -X GET https://matchabaobei.stei.fun/api/v1/health
-```
-```json
-{
-  "status": "ok"
-}
-```
-
-### 2. Login Akun Demo
+### 1. Login akun demo
 ```bash
 curl -X POST https://matchabaobei.stei.fun/api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{
-    "email": "demo@nusajalur.id",
-    "password": "demo1234"
-  }'
+  -d '{"email": "demo@nusajalur.id", "password": "demo1234"}'
 ```
 ```json
 {
@@ -317,215 +359,138 @@ curl -X POST https://matchabaobei.stei.fun/api/v1/auth/login \
   "user": {
     "id": "usr-demo-nusajalur-2026",
     "email": "demo@nusajalur.id",
-    "full_name": "Penjelajah Bandung (Demo Akun)"
+    "full_name": "Penjelajah Bandung (Demo Akun)",
+    "curator_id": null
   }
 }
 ```
 
-### 3. Mengambil Daftar Rute Jakarta (dengan Filter Kota & Koordinat)
+### 2. Daftar sebagai kurator
 ```bash
-curl -X GET "https://matchabaobei.stei.fun/api/v1/trails?city=Jakarta&lat=-6.1352&lon=106.8133" \
-  -H "Authorization: Bearer <TOKEN_JWT>"
+curl -X POST https://matchabaobei.stei.fun/api/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email": "kurator.baru@mail.com", "password": "rahasia123", "full_name": "Teh Sari", "as_curator": true}'
 ```
-```json
-{
-  "total": 5,
-  "trails": [
-    {
-      "id": "trail-jkt-kotatua-sundakelapa",
-      "title": "Jejak Sejarah Kota Tua & Pelabuhan Sunda Kelapa",
-      "slug": "kota-tua-sunda-kelapa-heritage",
-      "theme": "heritage",
-      "description": "Menyusuri jantung Oud Batavia dari Museum Fatahillah, Jembatan Kota Intan tertua, hingga pelabuhan kayu pinisi legendaris Sunda Kelapa.",
-      "city": "Jakarta",
-      "distance_km": 3.8,
-      "est_duration_min": 65,
-      "est_steps": 5100,
-      "est_kcal": 245,
-      "price_idr": 25000,
-      "difficulty": "Sedang",
-      "distance_from_user_km": 0.0,
-      "curator": {
-        "id": "cur-bambang-jakarta",
-        "name": "Bang Bambang Batavia",
-        "bio": "Peneliti sejarah maritim Sunda Kelapa dan cagar budaya Kota Tua Jakarta.",
-        "avatar_url": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150",
-        "badge": "Kurator Batavia Heritage Walk"
-      }
-    }
-  ]
-}
-```
+Respons sama seperti login, dengan `user.curator_id` terisi.
 
-### 4. Mengambil Daftar Rute Bandung (Filter Tema Heritage)
+### 3. Harga dinamis (off-peak pagi)
 ```bash
-curl -X GET "https://matchabaobei.stei.fun/api/v1/trails?city=Bandung&theme=heritage&lat=-6.921132&lon=107.609653" \
-  -H "Authorization: Bearer <TOKEN_JWT>"
-```
-```json
-{
-  "total": 2,
-  "trails": [
-    {
-      "id": "trail-braga-heritage",
-      "title": "Jelajah Kolonial & Art Deco Braga - Asia Afrika",
-      "slug": "braga-heritage-art-deco",
-      "theme": "heritage",
-      "city": "Bandung",
-      "distance_km": 2.4,
-      "est_duration_min": 45,
-      "est_steps": 3200,
-      "est_kcal": 160,
-      "price_idr": 25000,
-      "difficulty": "Mudah",
-      "distance_from_user_km": 0.0,
-      "curator": {
-        "id": "cur-ridwan-heritage",
-        "name": "Kang Ridwan Budaya",
-        "badge": "Kurator Utama Bandung Heritage"
-      }
-    }
-  ]
-}
-```
-
-### 5. Simulasi Harga Dinamis (Off-Peak Pagi Diskon 20%)
-```bash
-curl -X GET "https://matchabaobei.stei.fun/api/v1/trails/trail-braga-heritage/pricing?visit_time=07:00" \
+curl "https://matchabaobei.stei.fun/api/v1/trails/trail-braga-heritage/pricing?visit_time=07:00" \
   -H "Authorization: Bearer <TOKEN_JWT>"
 ```
 ```json
 {
   "trail_id": "trail-braga-heritage",
-  "visit_time": "07:00",
-  "base_trail_price_idr": 25000,
   "num_waypoints": 4,
+  "base_trail_price_idr": 25000,
   "waypoint_subtotal_idr": 20000,
+  "subtotal_idr": 45000,
   "is_off_peak": true,
-  "discount_percent": 20,
+  "discount_percentage": 20,
   "discount_amount_idr": 9000,
-  "final_price_idr": 36000
+  "final_price_idr": 36000,
+  "pricing_rule": "Off-peak morning (05:00 - 08:30) discount 20%",
+  "rain_risk": { "probability": 98, "level": "high", "source": "live" },
+  "event_demand": { "event_name": "Pasar Kuliner Sunda Cihapit", "multiplier": 1.1, "source": "live" },
+  "hazard_active": false,
+  "reschedule_free": true
 }
 ```
+*(Nilai cuaca & event berasal dari data live dan berubah setiap hari.)*
 
-### 6. Pembelian Digital Trail Pass
+### 4. Beli pass
 ```bash
 curl -X POST https://matchabaobei.stei.fun/api/v1/passes \
   -H "Authorization: Bearer <TOKEN_JWT>" \
   -H "Content-Type: application/json" \
-  -d '{
-    "trail_id": "trail-braga-heritage",
-    "visit_time": "07:00"
-  }'
+  -d '{"trail_id": "trail-braga-heritage", "visit_date": "2026-12-10", "visit_time": "07:00"}'
 ```
 ```json
 {
-  "id": "pass-768a4115-ff5d-4589-9ba7-7098e6c71c0a",
-  "user_id": "usr-demo-nusajalur-2026",
+  "id": "289d2fb5-4b34-4d2f-9166-d241d87f3990",
   "trail_id": "trail-braga-heritage",
-  "trail_title": "Jelajah Kolonial & Art Deco Braga - Asia Afrika",
+  "visit_date": "2026-12-10T00:00:00",
   "status": "ACTIVE",
-  "purchase_date": "2026-11-20T15:30:00Z",
-  "visit_time": "07:00",
-  "final_price_idr": 36000,
-  "umkm_share_idr": 25200,
-  "curator_royalty_idr": 5400,
-  "platform_fee_idr": 5400
+  "total_price_idr": 36000,
+  "allocation": {
+    "total_price_idr": 36000,
+    "umkm_allocation_idr": 25200,
+    "curator_allocation_idr": 5400,
+    "platform_fee_idr": 5400
+  },
+  "total_waypoints": 4,
+  "checked_in_count": 0,
+  "waypoints_progress": [ { "waypoint_id": "wp-braga-01", "waypoint_name": "Gedung Merdeka & Museum KAA", "is_checked_in": false } ]
 }
 ```
 
-### 7. Verifikasi GPS Check-in Pos Wisata
+### 5. Check-in GPS (pada tanggal kunjungan)
 ```bash
-curl -X POST https://matchabaobei.stei.fun/api/v1/passes/pass-768a4115-ff5d-4589-9ba7-7098e6c71c0a/checkins \
+curl -X POST https://matchabaobei.stei.fun/api/v1/passes/<PASS_ID>/checkins \
   -H "Authorization: Bearer <TOKEN_JWT>" \
   -H "Content-Type: application/json" \
-  -d '{
-    "waypoint_id": "wp-braga-01",
-    "lat": -6.921132,
-    "lon": 107.609653
-  }'
+  -d '{"waypoint_id": "wp-braga-01", "user_lat": -6.921132, "user_lon": 107.609653}'
+```
+Respons berisi `distance_m`, `radius_m`, `is_valid`, `story_text`, `umkm_name`, `voucher_code`, dan `voucher_desc`. Bila di luar radius → `CHECKIN_OUT_OF_RANGE`; bila pass lewat tanggal → `PASS_EXPIRED`.
+
+### 6. Dasbor kurator
+```bash
+curl https://matchabaobei.stei.fun/api/v1/curator/me -H "Authorization: Bearer <TOKEN_JWT_KURATOR>"
 ```
 ```json
 {
-  "checkin_id": "chk-9c98544d-d79e-4df7-975f-25656bb0e0ab",
-  "waypoint_id": "wp-braga-01",
-  "waypoint_name": "Gedung Merdeka & Museum KAA",
-  "distance_m": 0.0,
-  "verified": true,
-  "checked_in_at": "2026-11-20T15:35:00Z",
-  "story_text": "Di gedung megah inilah pada April 1955, para pemimpin dari 29 negara Asia dan Afrika bersatu mengikrarkan Dasa Sila Bandung. Arsitektur neo-klasik berpadu art-deco ini dirancang oleh arsitek terkemuka Van Galen Last dan C.P. Wolff Schoemaker.",
-  "umkm_name": "Toko Roti Sumber Hidangan (1929)",
-  "voucher_code": "ROTIHERITAGE10",
-  "voucher_description": "Potongan harga 10% untuk pembelian aneka kue kering dan es krim autentik era kolonial."
+  "curator": { "id": "cur-ridwan-heritage", "name": "Kang Ridwan Budaya", "badge": "Kurator Utama Bandung Heritage", "bio": "..." },
+  "trails_count": 8,
+  "passes_sold": 2,
+  "walkers": 1,
+  "completed": 0,
+  "checkins": 0,
+  "commission_idr": 12150,
+  "commission_month_idr": 12150,
+  "trails": [ { "id": "trail-pusdai-cihaurgeulis", "passes_sold": 1, "completed": 0, "checkins": 0, "commission_idr": 6750 } ],
+  "recent_activity": [ { "kind": "SALE", "trail_title": "Jelajah Kolonial & Art Deco Braga - Asia Afrika", "amount_idr": 5400 } ]
 }
 ```
 
-### 8. Integrasi B2B: Destinasi Terdekat di Jakarta (X-API-Key)
+### 7. B2B: destinasi terdekat
 ```bash
-curl -X GET "https://matchabaobei.stei.fun/api/v1/public/destinations-nearby?lat=-6.1352&lon=106.8133&radius_m=1500" \
+curl "https://matchabaobei.stei.fun/api/v1/public/destinations-nearby?lat=-6.921132&lon=107.609653&radius_m=1500" \
   -H "X-API-Key: nj_live_matchabaobei_tst2026_secret_key"
-```
-```json
-{
-  "total_found": 3,
-  "query_lat": -6.1352,
-  "query_lon": 106.8133,
-  "search_radius_m": 1500.0,
-  "destinations": [
-    {
-      "waypoint_id": "wp-jkt-kt-01",
-      "name": "Taman Fatahillah & Museum Sejarah Jakarta",
-      "category": "heritage",
-      "lat": -6.1352,
-      "lon": 106.8133,
-      "distance_m": 0.0,
-      "radius_m": 50,
-      "trail_title": "Jejak Sejarah Kota Tua & Pelabuhan Sunda Kelapa",
-      "umkm_name": "Cafe Batavia 1805",
-      "promo_teaser": "Diskon 15% Menu Kopi Rempah Batavia & Poffertjes"
-    }
-  ]
-}
 ```
 
-### 9. Integrasi B2B: Rute Terukur untuk Kebugaran (X-API-Key)
+### 8. B2B: rute terukur untuk kebugaran
 ```bash
-curl -X GET "https://matchabaobei.stei.fun/api/v1/public/measured-trails?min_kcal=150&max_kcal=260" \
+curl "https://matchabaobei.stei.fun/api/v1/public/measured-trails?min_kcal=150&max_kcal=260" \
   -H "X-API-Key: nj_live_matchabaobei_tst2026_secret_key"
 ```
-```json
-{
-  "total_trails": 8,
-  "min_kcal_filter": 150,
-  "max_kcal_filter": 260,
-  "trails": [
-    {
-      "trail_id": "trail-jkt-kotatua-sundakelapa",
-      "title": "Jejak Sejarah Kota Tua & Pelabuhan Sunda Kelapa",
-      "distance_km": 3.8,
-      "est_duration_min": 65,
-      "est_steps": 5100,
-      "est_kcal": 245,
-      "num_waypoints": 3,
-      "city": "Jakarta",
-      "theme": "heritage"
-    }
-  ]
-}
-```
+
+---
+
+## Integrasi dengan Kelompok Lain
+
+Backend memanggil API kelompok lain dari sisi server. API key disimpan di `.env` dan tidak pernah dikirim ke aplikasi. Hasil panggilan di-cache; bila layanan partner tidak bisa dihubungi, backend memakai cache atau nilai cadangan (`source: "cache"` / `"fallback"`). Bila backend sendiri gagal memuat data partner, aplikasi mengambil langsung endpoint publik Kel 1 dan Kel 3 (tanpa API key) sebagai cadangan terakhir.
+
+| Sumber | Base URL | Dipakai untuk | Variabel `.env` |
+|--------|----------|---------------|-----------------|
+| Kelompok 1 | `https://bertigasamatitut.stei.fun` | Tempat wisata di sekitar rute | `KEL1_API_KEY` |
+| Kelompok 2 | `https://coffee.stei.fun` | Fasilitas kesehatan, apotek, peringatan bahaya | `KEL2_API_KEY` |
+| Kelompok 3 | `https://ciciclaypot.stei.fun` | Event budaya & multiplier permintaan | `KEL3_API_KEY` |
+| Open-Meteo | `https://api.open-meteo.com` | Prakiraan peluang hujan | — |
+
+Kelompok lain mengakses NusaJalur lewat endpoint `/public/*` dengan `X-API-Key`.
 
 ---
 
 ## Cara Mendapatkan API Key (B2B)
 
-API Key ditujukan khusus untuk integrasi server-to-server antar kelompok (seperti Kelompok Health & Wellbeing / Belva).
+API key untuk integrasi server-to-server antar kelompok.
 
-* **Header Wajib:** `X-API-Key: <TOKEN_API_KEY>`
-* **API Key Pengujian Resmi:**
+- **Header:** `X-API-Key: <API_KEY>`
+- **API key pengujian:**
   ```
   nj_live_matchabaobei_tst2026_secret_key
   ```
-* Nilai hash SHA-256 yang tersimpan di database:
+- Hash SHA-256 yang tersimpan di database:
   ```
   cda4bf67fc84886d15572c76508d74ad5feffb6f56bfc2966bb837fa55375b19
   ```
@@ -534,83 +499,70 @@ API Key ditujukan khusus untuk integrasi server-to-server antar kelompok (sepert
 
 ## Panduan Aplikasi Mobile (Expo)
 
-Aplikasi mobile NusaJalur dibangun menggunakan framework **Expo (React Native)** dengan tema modern *Nature Sage & Warm Cream*, dilengkapi navigasi cerdas, radar GPS simulasi, dan selector dwibahasa (ID/EN).
+```bash
+cd mobile
+npm install
+npx expo start
+```
 
-1. Masuk ke folder aplikasi mobile:
-   ```bash
-   cd mobile
-   npm install
-   ```
-2. Jalankan Metro Bundler:
-   ```bash
-   npx expo start
-   ```
-3. Buka tab **Profil** di dalam aplikasi untuk mengatur target server backend:
-   - **🌐 STB Resmi (Produksi):** `https://matchabaobei.stei.fun/api/v1`
-   - **⚡ Cloudflare Tunnel (Pengembangan):** `https://interview-visits-retro-nec.trycloudflare.com/api/v1`
-   - **🏠 WiFi LAN:** `http://192.168.1.13:8000/api/v1`
+- **Login cepat:** di layar Masuk ada tombol **Demo pengguna** dan **Demo kurator**.
+- **Daftar:** pilih *Penjelajah* atau *Kurator lokal*.
+- **Bahasa:** ID/EN, bisa diganti di layar Masuk atau Profil. Semua teks, termasuk pesan error dari server, ikut bahasa yang dipilih.
+- **Server backend:** Profil → Server.
+  - **Produksi:** `https://matchabaobei.stei.fun/api/v1`
+  - **Lokal:** `http://localhost:8000/api/v1`
+  - **LAN / custom:** isi alamat IP laptop, mis. `http://192.168.x.x:8000/api/v1`
+- Tombol bulat bergambar gerigi yang melayang di layar adalah alat developer **Expo Go**, bukan bagian dari aplikasi.
 
 ---
 
 ## Kredensial Demo
 
-| Komponen | Nilai Kredensial |
-|----------|-------------------|
+| Komponen | Nilai |
+|----------|-------|
 | **Base URL API Produksi** | `https://matchabaobei.stei.fun/api/v1` |
-| **Email Akun Demo** | `demo@nusajalur.id` |
-| **Password Akun Demo** | `demo1234` |
-| **Akun Kurator Demo** | `kurator@nusajalur.id` / `kurator1234` (membuka tab Kurator: dasbor komisi 15% & terbitkan rute baru) |
+| **Akun Penjelajah Demo** | `demo@nusajalur.id` / `demo1234` |
+| **Akun Kurator Demo** | `kurator@nusajalur.id` / `kurator1234` (Kang Ridwan Budaya, 8 rute) |
 | **B2B Test API Key** | `nj_live_matchabaobei_tst2026_secret_key` |
-| **Portal Integrasi & Swagger UI (Publik)** | `https://matchabaobei.stei.fun/api/docs` *(Halaman terpadu berisi B2B API Key, Akun Demo, Quick cURL + Live Tester, serta Swagger UI lengkap dengan tombol Authorize `X-API-Key` & `HTTPBearer`)* |
-| **OpenAPI JSON (Publik)** | `https://matchabaobei.stei.fun/api/openapi.json` |
-| **Swagger UI Interaktif (Lokal)** | `http://localhost:8000/api/docs` |
+| **Portal Integrasi & Swagger UI** | `https://matchabaobei.stei.fun/api/docs` |
+| **OpenAPI JSON** | `https://matchabaobei.stei.fun/api/openapi.json` |
+
+Akun demo dibuat oleh `scripts/seed.py`. Jika login demo gagal di server, jalankan ulang seed.
 
 ---
 
-## Daftar Lengkap Rute Budaya (Bandung & Jakarta)
+## Daftar Rute Budaya Bandung
 
-Saat ini tersedia **11 rute jalan kaki budaya terukur** yang siap dijelajahi:
+Tersedia **20 rute** jalan kaki di Bandung yang dikelola 3 kurator: **Kang Ridwan Budaya** (heritage & sejarah), **Teh Annisa Jelajah** (alam & kebugaran), dan **Abah Dadang Priangan** (kuliner). Harga tiket = harga dasar + Rp5.000 × jumlah pos, sebelum diskon off-peak.
 
-### 🏛️ Kota Bandung (6 Rute)
-1. **Jelajah Kolonial & Art Deco Braga - Asia Afrika** (`trail-braga-heritage`)
-   * *2.4 km · 45 mnt · 3.200 langkah · 160 kcal · Rp 25.000*
-   * Pos: Gedung Merdeka KAA, Titik Nol Kilometer, Gedung De Vries, Selasar Seni Gasmin.
-2. **Kuliner Pagi & Pasar Tradisional Cihapit** (`trail-cihapit-culinary`)
-   * *2.1 km · 40 mnt · 2.800 langkah · 140 kcal · Rp 20.000*
-   * Pos: Pasar Cihapit 1947, Warung Kopi Djie Tjong, Taman Cibeunying & Sentra Bawean.
-3. **Pusat Pemerintahan & Taman Kota Balai Kota - Gedung Sate** (`trail-arsitektur-balaikota-gedungsate`)
-   * *3.2 km · 55 mnt · 4.300 langkah · 210 kcal · Rp 25.000*
-   * Pos: Taman Sejarah Balai Kota, Taman Lansia Cisangkuy, Plaza Depan Gedung Sate.
-4. **Jalur Hijau Intelektual Ganesha - Sabuga ITB** (`trail-ganesha-sabuga-itb`)
-   * *2.8 km · 50 mnt · 3.700 langkah · 185 kcal · Rp 20.000*
-   * Pos: Gerbang Utama Aula Barat ITB, Hutan Kota Babakan Siliwangi, Kolam Retensi Sasana Budaya Ganesha.
-5. **Ekspedisi Rimba Alam & Goa Sejarah Dago Pakar** (`trail-alam-dago-pakar`)
-   * *4.5 km · 75 mnt · 6.000 langkah · 310 kcal · Rp 30.000*
-   * Pos: Plaza Pintu Utama Tahura Djuanda, Goa Jepang 1942, Goa Belanda & Terowongan PLTA Bengkok.
-6. **Nostalgia Pecinan Kuno & Eksotisme Malam Cibadak** (`trail-pecinan-cibadak`)
-   * *2.2 km · 40 mnt · 2.900 langkah · 150 kcal · Rp 20.000*
-   * Pos: Klenteng Satya Budhi (1885), Pabrik Kopi Aroma Banceuy (1930), Koridor Kuliner Cibadak.
+| # | Rute (`id`) | Tema | Jarak · Durasi | Kalori | Pos | Harga tiket |
+|---|-------------|------|----------------|--------|-----|-------------|
+| 1 | Jelajah Kolonial & Art Deco Braga - Asia Afrika (`trail-braga-heritage`) | Heritage | 2,4 km · 45 mnt | 160 | 4 | Rp45.000 |
+| 2 | Rute Legenda Rasa & Pasar Warisan Cihapit (`trail-cihapit-kuliner`) | Kuliner | 1,8 km · 35 mnt | 130 | 3 | Rp35.000 |
+| 3 | Jejak Bandung Lautan Api & Balai Kota (`trail-perjuangan-bla`) | Sejarah | 3,1 km · 55 mnt | 210 | 3 | Rp40.000 |
+| 4 | Harmoni Sains & Arsitektur Tropis ITB - Sabuga (`trail-arsitektur-ganeca`) | Arsitektur | 2,8 km · 50 mnt | 190 | 3 | Rp40.000 |
+| 5 | Jalur Hijau Hutan Lindung & Goa Sejarah Dago Pakar (`trail-dago-tahura`) | Alam | 4,5 km · 80 mnt | 320 | 3 | Rp40.000 |
+| 6 | Nostalgia Pecinan Kuno & Eksotisme Malam Cibadak (`trail-pecinan-cibadak`) | Heritage | 2,2 km · 40 mnt | 150 | 3 | Rp35.000 |
+| 7 | Pesona Gedung Sate & Lapangan Gasibu (`trail-gasibu-gedungsate`) | Arsitektur | 1,0 km · 30 mnt | 65 | 4 | Rp35.000 |
+| 8 | Museum Geologi & Taman Tematik Cilaki (`trail-taman-cilaki`) | Alam | 1,5 km · 40 mnt | 100 | 4 | Rp40.000 |
+| 9 | Jejak Pledoi Indonesia Menggugat (`trail-indonesia-menggugat`) | Sejarah | 0,9 km · 25 mnt | 60 | 3 | Rp30.000 |
+| 10 | Alun-Alun, Masjid Raya & Pendopo Kota (`trail-alun-alun-religi`) | Heritage | 1,2 km · 30 mnt | 80 | 3 | Rp30.000 |
+| 11 | Jeans, Jajanan & Teras Cihampelas (`trail-cihampelas`) | Kuliner | 1,4 km · 40 mnt | 90 | 4 | Rp35.000 |
+| 12 | Kabut Pagi Lembang & Observatorium Bosscha (`trail-lembang-bosscha`) | Alam | 3,8 km · 75 mnt | 250 | 4 | Rp45.000 |
+| 13 | Lembah Cikapundung: Taman Budaya hingga Curug Dago (`trail-dago-cikapundung`) | Alam | 0,9 km · 25 mnt | 60 | 3 | Rp30.000 |
+| 14 | Rel Kereta & Niaga Lama: Andir – Stasiun Bandung (`trail-stasiun-andir`) | Heritage | 2,3 km · 50 mnt | 150 | 3 | Rp35.000 |
+| 15 | Hijau Kota: Taman Lalu Lintas hingga Saparua (`trail-taman-saparua`) | Alam | 2,4 km · 55 mnt | 160 | 4 | Rp40.000 |
+| 16 | Akulturasi Rasa: Lautze, Veteran & Kosambi (`trail-lautze-kosambi`) | Kuliner | 1,5 km · 35 mnt | 100 | 3 | Rp35.000 |
+| 17 | Art Deco di Bukit: Villa Isola & Bumi Sangkuriang (`trail-setiabudi-isola`) | Arsitektur | 2,6 km · 55 mnt | 170 | 3 | Rp40.000 |
+| 18 | Hutan Kota & Tepian Cikapundung (`trail-baksil-cikapundung`) | Alam | 1,7 km · 45 mnt | 110 | 4 | Rp40.000 |
+| 19 | Monumen Perjuangan, Pusdai & Kuliner Cihaurgeulis (`trail-pusdai-cihaurgeulis`) | Sejarah | 3,0 km · 65 mnt | 200 | 4 | Rp45.000 |
+| 20 | Stasiun Kiaracondong & Taman Kiara Artha (`trail-kiaracondong`) | Alam | 1,8 km · 40 mnt | 120 | 3 | Rp35.000 |
 
-### 🏙️ DKI Jakarta (5 Rute Baru)
-7. **Jejak Sejarah Kota Tua & Pelabuhan Sunda Kelapa** (`trail-jkt-kotatua-sundakelapa`)
-   * *3.8 km · 65 mnt · 5.100 langkah · 245 kcal · Rp 25.000*
-   * Pos: Taman Fatahillah & Museum Sejarah Jakarta, Jembatan Jungkit Kota Intan 1628, Pelabuhan Pinisi Sunda Kelapa.
-8. **Wisata Budaya & Kuliner Legendaris Glodok Pecinan** (`trail-jkt-glodok-pecinan`)
-   * *2.5 km · 45 mnt · 3.400 langkah · 170 kcal · Rp 20.000*
-   * Pos: Pantjoran Tea House (Tradisi Patekoan), Gang Gloria (Kopi Es Tak Kie 1927), Vihara Dharma Bhakti (Kim Tek Ie 1650).
-9. **Arsitektur Klasik Lapangan Banteng - Gedung Kesenian Jakarta** (`trail-jkt-lapangan-banteng`)
-   * *3.0 km · 50 mnt · 4.000 langkah · 195 kcal · Rp 20.000*
-   * Pos: Monumen Pembebasan Irian Barat, Katedral Jakarta & Masjid Istiqlal, Gedung Kesenian Jakarta (Schouwburg 1821).
-10. **Jejak Proklamasi & Pesona Cagar Budaya Menteng - Cikini** (`trail-jkt-menteng-cikini`)
-    * *3.6 km · 60 mnt · 4.800 langkah · 230 kcal · Rp 25.000*
-    * Pos: Tugu Proklamasi (Pegangsaan Timur 56), Taman Suropati Kota Taman Menteng, Taman Ismail Marzuki & Rumah Raden Saleh.
-11. **Harmoni & Kearifan Budaya Betawi Setu Babakan** (`trail-jkt-setu-babakan`)
-    * *4.2 km · 55 mnt · 5.500 langkah · 260 kcal · Rp 20.000*
-    * Pos: Gerbang Utama Danau Setu Babakan, Museum Rumah Adat Kebaya & Bapang, Dermaga Saung Kuliner Tradisional Betawi.
+Rute yang diterbitkan kurator lewat aplikasi langsung muncul di tab Jelajah dengan id berawalan `trail-c-`.
 
 ---
 
 ## Lisensi
 
-Proyek ini dikembangkan untuk pemenuhan Tugas 2 Mata Kuliah II3160 Teknologi Sistem Terintegrasi (TST) Semester Genap 2025/2026.  
+Proyek ini dikembangkan untuk pemenuhan Tugas 2 Mata Kuliah II3160 Teknologi Sistem Terintegrasi (TST) Semester Genap 2025/2026.
 Hak Cipta © 2026 **Tim matchabaobei (Kelas K01)** — Sekolah Teknik Elektro dan Informatika, Institut Teknologi Bandung.
