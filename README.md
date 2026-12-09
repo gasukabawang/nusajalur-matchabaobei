@@ -559,6 +559,7 @@ Aplikasi mobile NusaJalur dibangun menggunakan framework **Expo (React Native)**
 | **Base URL API Produksi** | `https://matchabaobei.stei.fun/api/v1` |
 | **Email Akun Demo** | `demo@nusajalur.id` |
 | **Password Akun Demo** | `demo1234` |
+| **Akun Kurator Demo** | `kurator@nusajalur.id` / `kurator1234` (membuka tab Kurator: dasbor komisi 15% & terbitkan rute baru) |
 | **B2B Test API Key** | `nj_live_matchabaobei_tst2026_secret_key` |
 | **Portal Integrasi & Swagger UI (Publik)** | `https://matchabaobei.stei.fun/api/docs` *(Halaman terpadu berisi B2B API Key, Akun Demo, Quick cURL + Live Tester, serta Swagger UI lengkap dengan tombol Authorize `X-API-Key` & `HTTPBearer`)* |
 | **OpenAPI JSON (Publik)** | `https://matchabaobei.stei.fun/api/openapi.json` |

@@ -10,12 +10,12 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.security import hash_password, hash_api_key
 from app.domain.models import User, Curator, Trail, Waypoint, ApiKey
-from app.infrastructure.database import Base, engine, SessionLocal
+from app.infrastructure.database import SessionLocal, ensure_schema
 
 
 def seed_database():
     print("Memulai inisialisasi schema database...")
-    Base.metadata.create_all(bind=engine)
+    ensure_schema()
     db: Session = SessionLocal()
 
     try:
@@ -81,6 +81,24 @@ def seed_database():
             if not c:
                 c = Curator(**c_data)
                 db.add(c)
+        db.commit()
+
+        # 3b. Demo curator account (opens the curator dashboard in the app)
+        curator_email = "kurator@nusajalur.id"
+        curator_user = db.query(User).filter(User.email == curator_email).first()
+        if not curator_user:
+            db.add(
+                User(
+                    id="usr-kurator-ridwan-2026",
+                    email=curator_email,
+                    hashed_password=hash_password("kurator1234"),
+                    full_name="Kang Ridwan Budaya",
+                    curator_id="cur-ridwan-heritage",
+                )
+            )
+            print(f"Akun kurator demo dibuat: {curator_email} / kurator1234")
+        elif not curator_user.curator_id:
+            curator_user.curator_id = "cur-ridwan-heritage"
         db.commit()
         print("Kurator lokal berhasil diisi.")
 
@@ -190,8 +208,8 @@ def seed_database():
                         "name": "Pintu Barat Pasar Tradisional Cihapit",
                         "category": "kuliner",
                         "description": "Pintu masuk pasar basah tertua di Bandung yang berdiri sejak era pra-kemerdekaan.",
-                        "lat": -6.907120,
-                        "lon": 107.622410,
+                        "lat": -6.908555,
+                        "lon": 107.622456,
                         "radius_m": 50,
                         "story_text": "Pasar Cihapit bermula dari pasar lingkungan untuk perumahan pejabat Hindia Belanda di kawasan Riouwstraat. Pasar ini terkenal dengan kebersihan dan kualitas bahan dapur nomor satu di Bandung.",
                         "umkm_name": "Los Kopi & Roti Panggang Tjihapit",
@@ -205,8 +223,8 @@ def seed_database():
                         "name": "Warung Nasi Sunda Legendaris Bu Eha",
                         "category": "kuliner",
                         "description": "Warung makan legendaris sejak 1947, saksi bisu era perjuangan kemerdekaan.",
-                        "lat": -6.906800,
-                        "lon": 107.622850,
+                        "lat": -6.908492,
+                        "lon": 107.62256,
                         "radius_m": 50,
                         "story_text": "Ibu Eha mendirikan warung ini tepat setelah agresi militer Belanda. Warung bersahaja ini menjadi langganan tetap keluarga Presiden Sukarno saat berkunjung ke Bandung karena racikan pepes jamur dan sambal terasi dadak yang tiada duanya.",
                         "umkm_name": "Warung Nasi Bu Eha",
@@ -220,8 +238,8 @@ def seed_database():
                         "name": "Sentra Surabi Kinca & Los Kue Subuh",
                         "category": "kuliner",
                         "description": "Deretan gerobak surabi tradisional yang dipanggang di atas tungku tanah liat.",
-                        "lat": -6.906200,
-                        "lon": 107.623200,
+                        "lat": -6.908555,
+                        "lon": 107.622456,
                         "radius_m": 50,
                         "story_text": "Surabi Bandung dibuat dari adonan tepung beras dan santan kelapa murni, dipanggang dengan arang kayu untuk menghasilkan kerak harum renyah. Disajikan dengan saus kinca (gula kelapa cair).",
                         "umkm_name": "Surabi Cihapit Bu Nur",
@@ -255,8 +273,8 @@ def seed_database():
                         "name": "Monumen Bandung Lautan Api Tegalega",
                         "category": "sejarah",
                         "description": "Monumen kobaran api raksasa setinggi 45 meter lambang perlawanan rakyat Priangan.",
-                        "lat": -6.937200,
-                        "lon": 107.604700,
+                        "lat": -6.933848,
+                        "lon": 107.60492,
                         "radius_m": 50,
                         "story_text": "Pada 24 Maret 1946, sekitar 200.000 warga Bandung membakar rumah mereka sendiri dalam waktu tujuh jam untuk mencegah tentara Sekutu dan NICA menggunakan kota Bandung sebagai markas strategis militer.",
                         "umkm_name": "Kios Minuman Rempah Herbal Tegalega",
@@ -270,8 +288,8 @@ def seed_database():
                         "name": "Situs Cagar Budaya Penjara Banceuy",
                         "category": "sejarah",
                         "description": "Menara pengawas dan sel nomor 5 tempat Bung Karno ditahan pada 1929.",
-                        "lat": -6.920800,
-                        "lon": 107.606200,
+                        "lat": -6.919155,
+                        "lon": 107.607725,
                         "radius_m": 50,
                         "story_text": "Di dalam sel sempit berukuran 2,5 x 1,5 meter di Penjara Banceuy, Soekarno muda menulis pledoi legendaris 'Indonesia Menggugat' dengan beralaskan kaleng tempat buang air, yang mengguncang peradilan kolonial Hindia Belanda.",
                         "umkm_name": "Warung Kopi Purnama Banceuy (1930)",
@@ -285,8 +303,8 @@ def seed_database():
                         "name": "Taman Sejarah Balai Kota Bandung",
                         "category": "taman",
                         "description": "Taman kota asri dengan relief sejarah wali kota Bandung dari masa ke masa.",
-                        "lat": -6.912600,
-                        "lon": 107.609700,
+                        "lat": -6.91036,
+                        "lon": 107.610169,
                         "radius_m": 50,
                         "story_text": "Gedung Balai Kota dulunya adalah gudang kopi milik Andries de Wilde tahun 1819 sebelum diambil alih oleh Gemeente Bandoeng pada 1927. Taman ini dinaungi pohon trembesi berusia lebih dari satu abad.",
                         "umkm_name": "Kantin Sehat Balai Kota",
@@ -350,8 +368,8 @@ def seed_database():
                         "name": "Sasana Budaya Ganesha & Forest Walk Babakan Siliwangi",
                         "category": "alam",
                         "description": "Jalur jalan setapak gantung di atas kanopi hutan kota Babakan Siliwangi.",
-                        "lat": -6.890200,
-                        "lon": 107.611800,
+                        "lat": -6.88525,
+                        "lon": 107.60973,
                         "radius_m": 50,
                         "story_text": "Babakan Siliwangi adalah salah satu hutan kota tertua yang diakui PBB di Asia Tenggara. Forest walk sepanjang 2 kilometer memungkinkan pejalan kaki menyerap udara sejuk pinus di ketinggian 4 meter dari tanah.",
                         "umkm_name": "Foresta Coffee Roastery Baksil",
@@ -374,7 +392,7 @@ def seed_database():
                     "est_duration_min": 80,
                     "est_steps": 6000,
                     "est_kcal": 320,
-                    "price_idr": 30000,
+                    "price_idr": 25000,
                     "difficulty": "Menantang",
                     "curator_id": "cur-annisa-fitness",
                 },
@@ -385,8 +403,8 @@ def seed_database():
                         "name": "Plaza Pintu Utama Tahura Djuanda",
                         "category": "alam",
                         "description": "Gerbang kawasan konservasi seluas 527 hektar di Daerah Aliran Sungai Cikapundung.",
-                        "lat": -6.856600,
-                        "lon": 107.632700,
+                        "lat": -6.857172,
+                        "lon": 107.633107,
                         "radius_m": 50,
                         "story_text": "Tahura Djuanda awalnya adalah Hutan Lindung Pulosari yang ditetapkan sejak 1912. Hutan ini menyimpan 2.500 pohon dari 40 famili tumbuhan, menjadi paru-paru utama penyaring oksigen di utara Bandung.",
                         "umkm_name": "Kios Buah & Madu Hutan Pakar",
@@ -400,8 +418,8 @@ def seed_database():
                         "name": "Goa Jepang Dago Pakar",
                         "category": "sejarah",
                         "description": "Kompleks bungker militer tentara pendudukan Jepang tahun 1942.",
-                        "lat": -6.858800,
-                        "lon": 107.633900,
+                        "lat": -6.856573,
+                        "lon": 107.632489,
                         "radius_m": 50,
                         "story_text": "Goa Jepang memiliki empat pintu masuk dan dua saluran pengintai ke arah lembah. Goa ini digali secara paksa oleh pekerja romusha untuk perlindungan logistik dan tempat pertahanan gerilya.",
                         "umkm_name": "Warung Teh Poci & Pisang Pakar",
@@ -415,8 +433,8 @@ def seed_database():
                         "name": "Goa Belanda & Terowongan PLTA Bengkok",
                         "category": "sejarah",
                         "description": "Terowongan bawah tanah kolonial yang dibangun tahun 1906 untuk turbin listrik dan radio militer.",
-                        "lat": -6.853700,
-                        "lon": 107.634800,
+                        "lat": -6.854254,
+                        "lon": 107.637716,
                         "radius_m": 50,
                         "story_text": "Goa Belanda dibangun membendung sungai Cikapundung untuk menggerakkan PLTA Bengkok tertua di Bandung. Menjelang Perang Dunia II, Belanda menambah 15 lorong sebagai stasiun transmisi radio militer rahasia.",
                         "umkm_name": "Warung Taru Dago Atas",
@@ -450,8 +468,8 @@ def seed_database():
                         "name": "Klenteng Satya Budhi (Vihara Dharma Ramsi)",
                         "category": "heritage",
                         "description": "Kelenteng tertua di Bandung yang dibangun tahun 1885 di kawasan Jalan Kelenteng.",
-                        "lat": -6.923400,
-                        "lon": 107.599600,
+                        "lat": -6.917977,
+                        "lon": 107.593139,
                         "radius_m": 50,
                         "story_text": "Klenteng Satya Budhi dihiasi ukiran naga kayu jati dan genteng merah khas Tiongkok Selatan. Menjadi pusat festival budaya Imlek dan Cap Go Meh yang membaur harmonis dengan masyarakat Sunda setempat.",
                         "umkm_name": "Toko Kue Pia Tradisional Sin Hap Hoat",
@@ -465,8 +483,8 @@ def seed_database():
                         "name": "Pabrik Kopi Aroma Banceuy (1930)",
                         "category": "kuliner",
                         "description": "Pabrik pemanggangan kopi legendaris dengan mesin kayu pembakaran dari Jerman.",
-                        "lat": -6.920500,
-                        "lon": 107.605300,
+                        "lat": -6.917477,
+                        "lon": 107.606235,
                         "radius_m": 50,
                         "story_text": "Didirikan oleh Tan Houw Sian pada 1930. Kopi Aroma memproses biji kopi secara unik: disimpan di gudang khusus selama 5 tahun (Arabika) dan 8 tahun (Robusta) sebelum disangrai demi menurunkan kadar asam secara alami.",
                         "umkm_name": "Toko Kopi Aroma Asli",
@@ -835,8 +853,8 @@ def seed_database():
                         "name": "Teras Cihampelas",
                         "category": "kuliner",
                         "description": "Jembatan pejalan kaki melayang di atas Jalan Cihampelas yang dipenuhi kios jajanan.",
-                        "lat": -6.8965,
-                        "lon": 107.6049,
+                        "lat": -6.896003,
+                        "lon": 107.603944,
                         "radius_m": 50,
                         "story_text": "Teras Cihampelas diresmikan pada 2017 sebagai skywalk pertama di Indonesia, dibangun untuk menata pedagang kaki lima agar trotoar di bawahnya lega. Dari atas, pejalan kaki bisa menikmati jajanan sambil melihat lalu lintas Cihampelas.",
                         "umkm_name": "Seblak Teras Cihampelas",
@@ -874,7 +892,7 @@ def seed_database():
                     "est_duration_min": 75,
                     "est_steps": 5050,
                     "est_kcal": 250,
-                    "price_idr": 30000,
+                    "price_idr": 25000,
                     "difficulty": "Sedang",
                     "curator_id": "cur-annisa-fitness",
                 },
@@ -1531,12 +1549,17 @@ def seed_database():
                     if not existing_wp:
                         wp_obj = Waypoint(trail_id=existing_trail.id, **wp_dict)
                         db.add(wp_obj)
+                    else:
+                        # Keep stops in sync too (e.g. corrected coordinates); check-ins refer to the id only.
+                        for key, val in wp_dict.items():
+                            setattr(existing_wp, key, val)
                 print(f"Rute '{trail_dict['title']}' sudah ada di database (diverifikasi/disinkron).")
 
         db.commit()
         total_trails = db.query(Trail).filter(Trail.city.ilike("%Bandung%")).count()
         print("\n=== SEMUA DATA AWAL BERHASIL DI-SEED ===")
         print(f"- Akun Demo    : {demo_email} (password: demo1234)")
+        print(f"- Akun Kurator : {curator_email} (password: kurator1234)")
         print(f"- B2B Test Key : {default_key}")
         print(f"- Total Rute   : {total_trails} rute jalan kaki budaya di Bandung")
 

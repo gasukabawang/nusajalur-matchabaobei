@@ -16,6 +16,7 @@ import { Text } from '../components/Text';
 import { useLanguage } from '../context/LanguageContext';
 import { Colors } from '../theme/colors';
 import { WELCOME_IMAGES } from '../theme/trailAssets';
+import { remoteImage } from '../utils/image';
 
 export const WelcomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const { t, language, setLanguage } = useLanguage();
@@ -48,7 +49,7 @@ export const WelcomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
         style={StyleSheet.absoluteFill}
       >
         {slides.map((s, i) => (
-          <ImageBackground key={i} source={{ uri: WELCOME_IMAGES[i] }}
+          <ImageBackground key={i} source={remoteImage(WELCOME_IMAGES[i])}
             resizeMode="cover" style={{ width, flex: 1 }}>
             <LinearGradient
               colors={['rgba(0,35,43,0.45)', 'rgba(0,35,43,0)', 'rgba(0,35,43,0.92)']}

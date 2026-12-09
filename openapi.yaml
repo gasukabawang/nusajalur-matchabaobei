@@ -15,7 +15,7 @@ info:
     \ (Mendapatkan JWT Bearer Token)\n```bash\ncurl -X POST \"https://matchabaobei.stei.fun/api/v1/auth/login\"\
     \ \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"email\": \"demo@nusajalur.id\"\
     , \"password\": \"demo1234\"}'\n```\n\n#### 3. Integrasi B2B: Destinasi & UMKM\
-    \ Terdekat (`X-API-Key`)\n```bash\ncurl -X GET \"https://matchabaobei.stei.fun/api/v1/public/destinations-nearby?lat=-6.1352&lon=106.8133&radius_m=1500\"\
+    \ Terdekat (`X-API-Key`)\n```bash\ncurl -X GET \"https://matchabaobei.stei.fun/api/v1/public/destinations-nearby?lat=-6.9175&lon=107.6091&radius_m=1500\"\
     \ \\\n  -H \"X-API-Key: nj_live_matchabaobei_tst2026_secret_key\"\n```\n\n####\
     \ 4. Integrasi B2B: Daftar Rute Jalan Kaki Terukur (`X-API-Key`)\n```bash\ncurl\
     \ -X GET \"https://matchabaobei.stei.fun/api/v1/public/measured-trails?min_kcal=150&max_kcal=350\"\
@@ -125,9 +125,9 @@ paths:
           anyOf:
           - type: string
           - type: 'null'
-          description: Filter kota (e.g. Bandung, Jakarta)
+          description: Filter kota (layanan saat ini hanya Bandung)
           title: City
-        description: Filter kota (e.g. Bandung, Jakarta)
+        description: Filter kota (layanan saat ini hanya Bandung)
       - name: max_duration_min
         in: query
         required: false
@@ -206,10 +206,11 @@ paths:
       tags:
       - Trails & Routes
       summary: Kalkulasi Harga Tiket Dinamis
-      description: 'Menghitung harga tiket dinamis berdasarkan jumlah pos wisata dan
-        jam kunjungan.
+      description: 'Menghitung harga tiket dinamis berdasarkan jumlah pos wisata,
+        jam kunjungan,
 
-        Kunjungan off-peak pagi hari mendapatkan diskon 20%.'
+        risiko hujan (Open-Meteo), keramaian acara (Kel 3), dan peringatan bahaya
+        (Kel 2).'
       operationId: get_trail_pricing_api_v1_trails__trail_id__pricing_get
       security:
       - HTTPBearer: []
@@ -232,6 +233,18 @@ paths:
           title: Visit Time
         description: 'Format waktu HH:MM (contoh: ''06:30''). Jam pagi (05:00 - 08:30)
           mendapatkan diskon off-peak 20%'
+      - name: visit_date
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Tanggal kunjungan YYYY-MM-DD untuk kalkulasi risiko hujan dan
+            keramaian acara
+          title: Visit Date
+        description: Tanggal kunjungan YYYY-MM-DD untuk kalkulasi risiko hujan dan
+          keramaian acara
       responses:
         '200':
           description: Successful Response
@@ -239,6 +252,108 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TrailPricingResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/trails/{trail_id}/cultural-context:
+    get:
+      tags:
+      - Trails & Routes
+      summary: Konteks Budaya & Acara Terdekat (Kel 3)
+      description: Mengambil acara budaya dan kisah terdekat dari Kelompok 3 (Bandung
+        Raya).
+      operationId: get_trail_cultural_context_api_v1_trails__trail_id__cultural_context_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: trail_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Trail Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CulturalContextResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/trails/{trail_id}/health-support:
+    get:
+      tags:
+      - Trails & Routes
+      summary: Dukungan Kesehatan, Apotek & Peringatan Bahaya (Kel 2)
+      description: Mengambil apotek terdekat, ringkasan stok obat, dan peringatan
+        bahaya jalan dari Kelompok 2.
+      operationId: get_trail_health_support_api_v1_trails__trail_id__health_support_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: trail_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Trail Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthSupportResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/trails/{trail_id}/nearby-places:
+    get:
+      tags:
+      - Trails & Routes
+      summary: Tempat Wisata di Sekitar Rute (Kel 1)
+      description: 'Tempat dari Katalog Tempat Kelompok 1 dalam radius 2,5 km dari
+        rute,
+
+        diurutkan dari pos terakhir, lengkap dengan jam buka dan info indoor/outdoor.'
+      operationId: get_trail_nearby_places_api_v1_trails__trail_id__nearby_places_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: trail_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Trail Id
+      - name: date
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Tanggal kunjungan YYYY-MM-DD, untuk jam buka
+          title: Date
+        description: Tanggal kunjungan YYYY-MM-DD, untuk jam buka
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NearbyPlacesResponse'
         '422':
           description: Validation Error
           content:
@@ -334,6 +449,73 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserTripHistoryResponse'
+      security:
+      - HTTPBearer: []
+  /api/v1/users/me:
+    get:
+      tags:
+      - User Profile & Trips
+      summary: Profil Pengguna Saat Ini
+      description: Mengambil data profil pengguna yang sedang login.
+      operationId: get_me_api_v1_users_me_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+      security:
+      - HTTPBearer: []
+    put:
+      tags:
+      - User Profile & Trips
+      summary: Ubah Profil Pengguna
+      description: Mengubah nama lengkap dan/atau email pengguna yang sedang login.
+      operationId: update_me_api_v1_users_me_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdateRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /api/v1/users/me/password:
+    put:
+      tags:
+      - User Profile & Trips
+      summary: Ganti Kata Sandi
+      description: Mengganti kata sandi setelah memverifikasi kata sandi saat ini.
+      operationId: change_my_password_api_v1_users_me_password_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChangeRequest'
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
       security:
       - HTTPBearer: []
   /api/v1/public/destinations-nearby:
@@ -438,6 +620,80 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/media/wikimedia/{path}:
+    get:
+      tags:
+      - Media (Photo Relay)
+      summary: Relay a Wikimedia Commons photo
+      operationId: wikimedia_photo_api_v1_media_wikimedia__path__get
+      parameters:
+      - name: path
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Path
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+            image/jpeg: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/curator/me:
+    get:
+      tags:
+      - Curator (Trail Composer)
+      summary: 'Dasbor Kurator: Rute Kelolaan & Komisi 15%'
+      description: Profil kurator, rute yang dikelolanya, tiket terjual, dan total
+        komisi 15% kurator. Khusus akun kurator.
+      operationId: curator_dashboard_api_v1_curator_me_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CuratorDashboardResponse'
+      security:
+      - HTTPBearer: []
+  /api/v1/curator/trails:
+    post:
+      tags:
+      - Curator (Trail Composer)
+      summary: Terbitkan Rute Baru (Kurator)
+      description: 'Kurator menerbitkan rute baru beserta titik pos, cerita, dan promo
+        UMKM.
+
+        Rute langsung aktif di katalog dan bisa dibeli serta dipakai check-in.'
+      operationId: create_trail_api_v1_curator_trails_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewTrailRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrailDetailResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
 components:
   schemas:
     CheckinRequest:
@@ -537,6 +793,172 @@ components:
       - voucher_code
       - voucher_desc
       title: CheckinResponse
+    CulturalContextResponse:
+      properties:
+        trail_id:
+          type: string
+          title: Trail Id
+        district_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: District Code
+        events:
+          items:
+            $ref: '#/components/schemas/CulturalEventItem'
+          type: array
+          title: Events
+          default: []
+        stories:
+          items:
+            $ref: '#/components/schemas/CulturalStoryItem'
+          type: array
+          title: Stories
+          default: []
+        source:
+          type: string
+          title: Source
+          default: fallback
+        stale:
+          type: boolean
+          title: Stale
+          default: false
+      type: object
+      required:
+      - trail_id
+      title: CulturalContextResponse
+    CulturalEventItem:
+      properties:
+        id:
+          type: string
+          title: Id
+        name:
+          type: string
+          title: Name
+        start_date:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Start Date
+        setting:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Setting
+        expected_attendance:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Expected Attendance
+        location_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Location Name
+        end_date:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: End Date
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        lat:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lat
+        lon:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lon
+        source_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Url
+      type: object
+      required:
+      - id
+      - name
+      title: CulturalEventItem
+    CulturalStoryItem:
+      properties:
+        id:
+          type: string
+          title: Id
+        title:
+          type: string
+          title: Title
+        type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Type
+        summary:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Summary
+        content:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Content
+        author:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Author
+        lat:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lat
+        lon:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lon
+      type: object
+      required:
+      - id
+      - title
+      title: CulturalStoryItem
+    CuratorDashboardResponse:
+      properties:
+        curator:
+          $ref: '#/components/schemas/CuratorProfile'
+        trails_count:
+          type: integer
+          title: Trails Count
+        passes_sold:
+          type: integer
+          title: Passes Sold
+        checkins:
+          type: integer
+          title: Checkins
+        commission_idr:
+          type: integer
+          title: Commission Idr
+          description: Total alokasi 15% kurator dari semua tiket
+        trails:
+          items:
+            $ref: '#/components/schemas/CuratorTrailSummary'
+          type: array
+          title: Trails
+      type: object
+      required:
+      - curator
+      - trails_count
+      - passes_sold
+      - checkins
+      - commission_idr
+      - trails
+      title: CuratorDashboardResponse
     CuratorProfile:
       properties:
         id:
@@ -563,6 +985,57 @@ components:
       - bio
       - avatar_url
       title: CuratorProfile
+    CuratorTrailSummary:
+      properties:
+        id:
+          type: string
+          title: Id
+        title:
+          type: string
+          title: Title
+        theme:
+          type: string
+          title: Theme
+        status:
+          type: string
+          title: Status
+          description: Rute langsung aktif dan tampil di katalog
+          default: ACTIVE
+        waypoint_count:
+          type: integer
+          title: Waypoint Count
+        price_idr:
+          type: integer
+          title: Price Idr
+        est_kcal:
+          type: integer
+          title: Est Kcal
+        distance_km:
+          type: number
+          title: Distance Km
+        passes_sold:
+          type: integer
+          title: Passes Sold
+        checkins:
+          type: integer
+          title: Checkins
+        commission_idr:
+          type: integer
+          title: Commission Idr
+          description: Total alokasi 15% kurator dari tiket rute ini
+      type: object
+      required:
+      - id
+      - title
+      - theme
+      - waypoint_count
+      - price_idr
+      - est_kcal
+      - distance_km
+      - passes_sold
+      - checkins
+      - commission_idr
+      title: CuratorTrailSummary
     DestinationNearbyItem:
       properties:
         waypoint_id:
@@ -643,6 +1116,32 @@ components:
       - search_radius_m
       - destinations
       title: DestinationsNearbyResponse
+    EventDemandInfo:
+      properties:
+        event_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Event Id
+        event_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Event Name
+        expected_attendance:
+          type: integer
+          title: Expected Attendance
+          default: 0
+        multiplier:
+          type: number
+          title: Multiplier
+          default: 1.0
+        source:
+          type: string
+          title: Source
+          default: fallback
+      type: object
+      title: EventDemandInfo
     HTTPValidationError:
       properties:
         detail:
@@ -652,6 +1151,44 @@ components:
           title: Detail
       type: object
       title: HTTPValidationError
+    HazardAlertItem:
+      properties:
+        id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Id
+        title:
+          type: string
+          title: Title
+        severity:
+          type: string
+          title: Severity
+          default: medium
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        district_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: District Code
+        lat:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lat
+        lon:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lon
+      type: object
+      required:
+      - title
+      title: HazardAlertItem
     HealthResponse:
       properties:
         status:
@@ -661,6 +1198,45 @@ components:
           example: ok
       type: object
       title: HealthResponse
+    HealthSupportResponse:
+      properties:
+        trail_id:
+          type: string
+          title: Trail Id
+        district_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: District Code
+        pharmacies:
+          items:
+            $ref: '#/components/schemas/PharmacySupportItem'
+          type: array
+          title: Pharmacies
+          default: []
+        hazard_alerts:
+          items:
+            $ref: '#/components/schemas/HazardAlertItem'
+          type: array
+          title: Hazard Alerts
+          default: []
+        hazard_label:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Hazard Label
+        source:
+          type: string
+          title: Source
+          default: fallback
+        stale:
+          type: boolean
+          title: Stale
+          default: false
+      type: object
+      required:
+      - trail_id
+      title: HealthSupportResponse
     MeasuredTrailItem:
       properties:
         trail_id:
@@ -678,6 +1254,11 @@ components:
         city:
           type: string
           title: City
+        district_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: District Code
         distance_km:
           type: number
           title: Distance Km
@@ -739,6 +1320,227 @@ components:
       - total_trails
       - trails
       title: MeasuredTrailsResponse
+    NearbyPlaceItem:
+      properties:
+        id:
+          type: string
+          title: Id
+        name:
+          type: string
+          title: Name
+        category:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Category
+        lat:
+          type: number
+          title: Lat
+        lon:
+          type: number
+          title: Lon
+        distance_m:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Distance M
+        outdoor:
+          type: boolean
+          title: Outdoor
+          default: true
+        opens:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Opens
+        closes:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Closes
+        closed_today:
+          type: boolean
+          title: Closed Today
+          default: false
+        visit_min:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Visit Min
+        photo_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Photo Url
+        photo_credit:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Photo Credit
+      type: object
+      required:
+      - id
+      - name
+      - lat
+      - lon
+      title: NearbyPlaceItem
+    NearbyPlacesResponse:
+      properties:
+        trail_id:
+          type: string
+          title: Trail Id
+        places:
+          items:
+            $ref: '#/components/schemas/NearbyPlaceItem'
+          type: array
+          title: Places
+          default: []
+        source:
+          type: string
+          title: Source
+          default: fallback
+      type: object
+      required:
+      - trail_id
+      title: NearbyPlacesResponse
+    NewTrailRequest:
+      properties:
+        title:
+          type: string
+          maxLength: 255
+          minLength: 5
+          title: Title
+          example: Jejak Kuliner & Arsitektur Pecinan Cibadak
+        theme:
+          type: string
+          title: Theme
+          description: heritage, kuliner, arsitektur, alam, sejarah
+          example: kuliner
+        description:
+          type: string
+          minLength: 20
+          title: Description
+        district_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: District Code
+          example: 32.73.06
+        distance_km:
+          type: number
+          maximum: 15.0
+          exclusiveMinimum: 0.0
+          title: Distance Km
+          example: 2.8
+        est_duration_min:
+          type: integer
+          maximum: 480.0
+          exclusiveMinimum: 0.0
+          title: Est Duration Min
+          example: 75
+        est_kcal:
+          type: integer
+          maximum: 2000.0
+          exclusiveMinimum: 0.0
+          title: Est Kcal
+          example: 165
+        price_idr:
+          type: integer
+          maximum: 25000.0
+          minimum: 15000.0
+          title: Price Idr
+          description: Harga dasar pass (Rp15.000–Rp25.000)
+          example: 18000
+        waypoints:
+          items:
+            $ref: '#/components/schemas/NewWaypointRequest'
+          type: array
+          maxItems: 10
+          minItems: 3
+          title: Waypoints
+      type: object
+      required:
+      - title
+      - theme
+      - description
+      - distance_km
+      - est_duration_min
+      - est_kcal
+      - price_idr
+      - waypoints
+      title: NewTrailRequest
+    NewWaypointRequest:
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          minLength: 3
+          title: Name
+          example: Klenteng Satya Budhi
+        category:
+          type: string
+          title: Category
+          description: heritage, kuliner, alam, edukasi
+          default: heritage
+          example: heritage
+        description:
+          type: string
+          minLength: 10
+          title: Description
+          example: Klenteng tertua di Bandung, berdiri sejak 1885.
+        lat:
+          type: number
+          maximum: -6.7
+          minimum: -7.1
+          title: Lat
+          description: Harus di wilayah Bandung Raya
+          example: -6.917977
+        lon:
+          type: number
+          maximum: 107.85
+          minimum: 107.4
+          title: Lon
+          description: Harus di wilayah Bandung Raya
+          example: 107.593139
+        radius_m:
+          type: integer
+          maximum: 150.0
+          minimum: 20.0
+          title: Radius M
+          default: 50
+        story_text:
+          type: string
+          minLength: 20
+          title: Story Text
+          description: Cerita yang terbuka saat check-in
+        umkm_name:
+          type: string
+          maxLength: 255
+          minLength: 2
+          title: Umkm Name
+          example: Ronde Jahe Alkateri
+        promo_teaser:
+          type: string
+          maxLength: 255
+          minLength: 3
+          title: Promo Teaser
+          example: Diskon 15% Ronde Jahe
+        voucher_desc:
+          type: string
+          minLength: 5
+          title: Voucher Desc
+          example: Diskon 15% untuk semangkuk ronde jahe hangat.
+      type: object
+      required:
+      - name
+      - description
+      - lat
+      - lon
+      - story_text
+      - umkm_name
+      - promo_teaser
+      - voucher_desc
+      title: NewWaypointRequest
     PassAllocation:
       properties:
         total_price_idr:
@@ -852,6 +1654,92 @@ components:
       required:
       - trail_id
       title: PassPurchaseRequest
+    PasswordChangeRequest:
+      properties:
+        current_password:
+          type: string
+          title: Current Password
+          example: demo1234
+        new_password:
+          type: string
+          minLength: 6
+          title: New Password
+          example: passwordBaru123
+      type: object
+      required:
+      - current_password
+      - new_password
+      title: PasswordChangeRequest
+    PharmacyStockInfo:
+      properties:
+        p3k:
+          type: boolean
+          title: P3K
+          default: false
+        obat_umum:
+          type: boolean
+          title: Obat Umum
+          default: false
+        confidence:
+          type: number
+          title: Confidence
+          default: 0.0
+        updated_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Updated At
+      type: object
+      title: PharmacyStockInfo
+    PharmacySupportItem:
+      properties:
+        name:
+          type: string
+          title: Name
+        address:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Address
+        distance_m:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Distance M
+        lat:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lat
+        lon:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lon
+        stock:
+          anyOf:
+          - $ref: '#/components/schemas/PharmacyStockInfo'
+          - type: 'null'
+      type: object
+      required:
+      - name
+      title: PharmacySupportItem
+    RainRiskInfo:
+      properties:
+        probability:
+          type: integer
+          title: Probability
+          default: 0
+        level:
+          type: string
+          title: Level
+          default: unknown
+        source:
+          type: string
+          title: Source
+          default: fallback
+      type: object
+      title: RainRiskInfo
     TokenResponse:
       properties:
         access_token:
@@ -888,6 +1776,11 @@ components:
         city:
           type: string
           title: City
+        district_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: District Code
         distance_km:
           type: number
           title: Distance Km
@@ -956,6 +1849,11 @@ components:
         city:
           type: string
           title: City
+        district_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: District Code
         distance_km:
           type: number
           title: Distance Km
@@ -1023,6 +1921,11 @@ components:
           - type: string
           - type: 'null'
           title: Visit Time Evaluated
+        visit_date_evaluated:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Visit Date Evaluated
         is_off_peak:
           type: boolean
           title: Is Off Peak
@@ -1038,6 +1941,22 @@ components:
         pricing_rule:
           type: string
           title: Pricing Rule
+        rain_risk:
+          anyOf:
+          - $ref: '#/components/schemas/RainRiskInfo'
+          - type: 'null'
+        event_demand:
+          anyOf:
+          - $ref: '#/components/schemas/EventDemandInfo'
+          - type: 'null'
+        hazard_active:
+          type: boolean
+          title: Hazard Active
+          default: false
+        reschedule_free:
+          type: boolean
+          title: Reschedule Free
+          default: false
       type: object
       required:
       - trail_id
@@ -1101,6 +2020,18 @@ components:
           minLength: 2
           title: Full Name
           example: Budi Santoso
+        as_curator:
+          type: boolean
+          title: As Curator
+          description: Daftar sebagai kurator lokal (membuat profil kurator sekaligus)
+          default: false
+        curator_bio:
+          anyOf:
+          - type: string
+            maxLength: 300
+          - type: 'null'
+          title: Curator Bio
+          example: Pemerhati sejarah kampung kota Bandung.
       type: object
       required:
       - email
@@ -1122,6 +2053,12 @@ components:
           type: string
           format: date-time
           title: Created At
+        curator_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Curator Id
+          description: Diisi bila akun ini milik kurator lokal
       type: object
       required:
       - id
@@ -1164,6 +2101,25 @@ components:
       - total_kcal_burned
       - passes
       title: UserTripHistoryResponse
+    UserUpdateRequest:
+      properties:
+        full_name:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 2
+          - type: 'null'
+          title: Full Name
+          example: Budi Santoso
+        email:
+          anyOf:
+          - type: string
+            format: email
+          - type: 'null'
+          title: Email
+          example: budi@nusajalur.id
+      type: object
+      title: UserUpdateRequest
     ValidationError:
       properties:
         loc:
@@ -1259,6 +2215,11 @@ components:
         lon:
           type: number
           title: Lon
+        district_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: District Code
         radius_m:
           type: integer
           title: Radius M

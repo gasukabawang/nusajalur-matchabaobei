@@ -15,11 +15,12 @@ import { PillButton } from './ui';
 import { Colors } from '../theme/colors';
 import { useAuth, isMissingEndpoint } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { errorText } from '../utils/errors';
 import { apiService } from '../api/apiService';
 
 export const EditProfileSheet: React.FC<{ visible: boolean; onClose: () => void }> = ({ visible, onClose }) => {
   const { user, updateProfile } = useAuth();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const insets = useSafeAreaInsets();
 
   const [name, setName] = useState('');
@@ -55,7 +56,7 @@ export const EditProfileSheet: React.FC<{ visible: boolean; onClose: () => void 
       const where = await updateProfile(changes);
       setProfileMsg({ ok: true, text: where === 'device' ? t.profile.savedDevice : t.profile.saved });
     } catch (err: any) {
-      setProfileMsg({ ok: false, text: isMissingEndpoint(err) ? t.profile.emailUnavailable : err?.message || t.common.error });
+      setProfileMsg({ ok: false, text: isMissingEndpoint(err) ? t.profile.emailUnavailable : errorText(err, t, language, t.common.error) });
     } finally {
       setSaving(false);
     }
@@ -74,14 +75,14 @@ export const EditProfileSheet: React.FC<{ visible: boolean; onClose: () => void 
       setNewPw('');
       setPwMsg({ ok: true, text: t.profile.passwordSaved });
     } catch (err: any) {
-      setPwMsg({ ok: false, text: isMissingEndpoint(err) ? t.profile.passwordUnavailable : err?.message || t.common.error });
+      setPwMsg({ ok: false, text: isMissingEndpoint(err) ? t.profile.passwordUnavailable : errorText(err, t, language, t.common.error) });
     } finally {
       setPwSaving(false);
     }
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent statusBarTranslucent navigationBarTranslucent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.overlay}>
         <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
         <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) + 4 }]}>

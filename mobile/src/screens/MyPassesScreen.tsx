@@ -20,10 +20,16 @@ import { PassDetail } from '../types';
 import { fmt } from '../i18n/translations';
 import { PillButton, ProgressBar, Segmented } from '../components/ui';
 import { formatDate, trailImage, trailText } from '../utils/format';
+import { passDay, passState } from '../utils/pass';
+import { remoteImage } from '../utils/image';
 
 type Tab = 'active' | 'done';
 
-const isDone = (p: PassDetail) => p.status === 'COMPLETED' || p.checked_in_count >= p.total_waypoints;
+// Finished and expired passes both live under "Done"; expired ones carry a label.
+const isDone = (p: PassDetail) => {
+  const state = passState(p);
+  return state === 'done' || state === 'expired';
+};
 
 export const MyPassesScreen: React.FC<{ navigation: any; route?: any }> = ({ navigation, route }) => {
   const { t, language } = useLanguage();
@@ -63,25 +69,33 @@ export const MyPassesScreen: React.FC<{ navigation: any; route?: any }> = ({ nav
   const data = tab === 'active' ? active : done;
 
   const renderItem = ({ item }: { item: PassDetail }) => {
-    const finished = isDone(item);
+    const state = passState(item);
+    const finished = state === 'done';
+    const expired = state === 'expired';
     return (
       <TouchableOpacity
-        style={styles.card}
+        style={[styles.card, expired && styles.cardExpired]}
         activeOpacity={0.9}
         onPress={() => navigation.navigate('Checkin', { passId: item.id, trailId: item.trail_id })}
       >
-        <Image source={{ uri: trailImage(item.trail_id) }} style={styles.thumb} />
+        <Image source={remoteImage(trailImage(item.trail_id))} style={styles.thumb} />
         <View style={styles.body}>
+          {expired && (
+            <View style={styles.expiredTag}>
+              <Ionicons name="time-outline" size={11} color={Colors.danger} />
+              <Text style={styles.expiredText}>{t.passes.expired}</Text>
+            </View>
+          )}
           <Text style={styles.title} numberOfLines={2}>
             {trailText({ id: item.trail_id, title: item.trail_title }, language).title}
           </Text>
           <View style={styles.metaRow}>
             <Ionicons name="calendar-outline" size={13} color={Colors.muted} />
-            <Text style={styles.meta}>{fmt(t.passes.visit, { date: formatDate(item.visit_date || item.purchase_date, language) })}</Text>
+            <Text style={styles.meta}>{fmt(t.passes.visit, { date: formatDate(`${passDay(item)}T00:00:00`, language) })}</Text>
           </View>
           <View style={styles.progressRow}>
             <View style={{ flex: 1 }}>
-              <ProgressBar pct={item.completion_percentage} color={finished ? Colors.sun : Colors.teal} />
+              <ProgressBar pct={item.completion_percentage} color={finished ? Colors.sun : expired ? Colors.muted : Colors.teal} />
             </View>
             <Text style={styles.progressText}>
               {fmt(t.passes.progress, { a: item.checked_in_count, b: item.total_waypoints })}
@@ -166,6 +180,18 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
     ...Shadow.card,
   },
+  cardExpired: { opacity: 0.75 },
+  expiredTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+    backgroundColor: Colors.dangerPale,
+  },
+  expiredText: { fontSize: 11, fontWeight: '700', color: Colors.danger },
   thumb: { width: 88, height: 96, borderRadius: 18, backgroundColor: Colors.surfaceAlt },
   body: { flex: 1, gap: 6 },
   title: { fontSize: 15, fontWeight: '800', color: Colors.ink, lineHeight: 20 },

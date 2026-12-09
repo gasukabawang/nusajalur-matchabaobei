@@ -22,6 +22,8 @@ import { TrailDetailScreen } from '../screens/TrailDetailScreen';
 import { CheckinScreen } from '../screens/CheckinScreen';
 import { MyPassesScreen } from '../screens/MyPassesScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
+import { CuratorScreen } from '../screens/CuratorScreen';
+import { CuratorNewTrailScreen } from '../screens/CuratorNewTrailScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -29,6 +31,7 @@ const Tab = createBottomTabNavigator();
 const TAB_ICONS: Record<string, [keyof typeof Ionicons.glyphMap, keyof typeof Ionicons.glyphMap]> = {
   ExploreTab: ['compass', 'compass-outline'],
   PassesTab: ['ticket', 'ticket-outline'],
+  CuratorTab: ['ribbon', 'ribbon-outline'],
   ProfileTab: ['person', 'person-outline'],
 };
 
@@ -65,10 +68,15 @@ function BottomBar({ state, descriptors, navigation }: BottomTabBarProps) {
 
 function MainTabs() {
   const { t } = useLanguage();
+  const { user } = useAuth();
   return (
     <Tab.Navigator screenOptions={{ headerShown: false }} tabBar={(props) => <BottomBar {...props} />}>
       <Tab.Screen name="ExploreTab" component={HomeScreen} options={{ tabBarLabel: t.tabs.explore }} />
       <Tab.Screen name="PassesTab" component={MyPassesScreen} options={{ tabBarLabel: t.tabs.passes }} />
+      {/* Curator accounts also get their dashboard; they can still explore and book like any visitor. */}
+      {user?.curator_id ? (
+        <Tab.Screen name="CuratorTab" component={CuratorScreen} options={{ tabBarLabel: t.curator.tab }} />
+      ) : null}
       <Tab.Screen name="ProfileTab" component={ProfileScreen} options={{ tabBarLabel: t.tabs.profile }} />
     </Tab.Navigator>
   );
@@ -99,6 +107,7 @@ export function AppNavigator() {
             <Stack.Screen name="MainTabs" component={MainTabs} />
             <Stack.Screen name="TrailDetail" component={TrailDetailScreen} options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="Checkin" component={CheckinScreen} options={{ animation: 'slide_from_bottom' }} />
+            <Stack.Screen name="CuratorNewTrail" component={CuratorNewTrailScreen} options={{ animation: 'slide_from_right' }} />
           </>
         ) : (
           <>

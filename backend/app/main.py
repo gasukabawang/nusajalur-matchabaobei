@@ -9,13 +9,13 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api.v1.api import api_router
 from app.core.config import settings
 from app.core.exceptions import AppException
-from app.infrastructure.database import Base, engine
+from app.infrastructure.database import ensure_schema
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Ensure database schema is created on startup
-    Base.metadata.create_all(bind=engine)
+    # Ensure database schema is created (and upgraded) on startup
+    ensure_schema()
     yield
 
 

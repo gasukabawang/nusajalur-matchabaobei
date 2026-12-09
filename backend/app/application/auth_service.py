@@ -1,7 +1,7 @@
 from sqlalchemy.orm import Session
 from app.core.exceptions import BadRequestException, UnauthorizedException
 from app.core.security import hash_password, verify_password, create_access_token
-from app.domain.models import User
+from app.domain.models import Curator, User
 from app.domain.schemas.auth import (
     UserRegisterRequest,
     UserLoginRequest,
@@ -15,6 +15,7 @@ from app.infrastructure.repositories.user_repo import UserRepository
 
 class AuthService:
     def __init__(self, db: Session):
+        self.db = db
         self.user_repo = UserRepository(db)
 
     def register(self, req: UserRegisterRequest) -> TokenResponse:
@@ -31,6 +32,19 @@ class AuthService:
             hashed_password=hashed,
             full_name=req.full_name,
         )
+        if req.as_curator:
+            # A curator account is a normal account linked to its own curator profile.
+            curator = Curator(
+                name=req.full_name.strip(),
+                bio=(req.curator_bio or "").strip() or "Kurator lokal NusaJalur.",
+                avatar_url="",  # the app shows initials until a photo is added
+                badge="Kurator Lokal",
+            )
+            self.db.add(curator)
+            self.db.flush()
+            user.curator_id = curator.id
+            self.db.commit()
+            self.db.refresh(user)
 
         token = create_access_token(
             subject=user.id,

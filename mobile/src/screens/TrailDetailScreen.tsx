@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   ScrollView,
@@ -18,7 +18,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { Colors, Shadow } from '../theme/colors';
 import { apiService } from '../api/apiService';
-import { culturalContextDirect, nearbyPlacesDirect, storyBodyDirect } from '../api/partners';
+import { storyBodyDirect } from '../api/partners';
+import { usePartnerData } from '../hooks/usePartnerData';
+import { openDirectionsTo, openRouteInMaps } from '../utils/maps';
 import { wikiImages } from '../api/wikiImages';
 import {
   Trail,
@@ -28,21 +30,28 @@ import {
   CulturalStoryItem,
   HealthSupportResponse,
   NearbyPlaceItem,
-  NearbyPlacesResponse,
   PassDetail,
   PharmacySupportItem,
 } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { fmt, Language, TranslationKeys } from '../i18n/translations';
 import { formatDistance } from '../utils/location';
-import { LegStats, PillButton } from '../components/ui';
+import { Avatar, LegStats, LinkChip, PillButton } from '../components/ui';
 import { splitLegs } from '../utils/legs';
+import { errorText } from '../utils/errors';
 import { curatorBio, formatDate, formatIDR, nextDays, stopText, trailImage, trailText } from '../utils/format';
+import { remoteImage } from '../utils/image';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 type Tab = 'route' | 'around' | 'safety';
 
 // Off-peak window on the backend is 05:00–08:30.
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const nowHHMM = () => {
+  const d = new Date();
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+
 const TIME_SLOTS = [
   { time: '06:30', offPeak: true },
   { time: '08:00', offPeak: true },
@@ -58,14 +67,19 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
 
   const [trail, setTrail] = useState<Trail | null>(null);
   const [pricing, setPricing] = useState<PricingCalculation | null>(null);
-  const [culture, setCulture] = useState<CulturalContextResponse | null>(null);
-  const [health, setHealth] = useState<HealthSupportResponse | null>(null);
-  const [places, setPlaces] = useState<NearbyPlacesResponse | null>(null);
-  const [partnerLoading, setPartnerLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('route');
-  const [visitDate, setVisitDate] = useState(days[0].iso);
-  const [visitTime, setVisitTime] = useState(TIME_SLOTS[0].time);
+  // Today's slots that have already started can't be booked; if none is left, booking starts tomorrow.
+  const slotPassed = (iso: string, time: string) => iso === days[0].iso && time <= nowHHMM();
+  const firstOpenSlot = (iso: string) => TIME_SLOTS.find((s) => !slotPassed(iso, s.time))?.time;
+  const todayFull = !firstOpenSlot(days[0].iso);
+  const [visitDate, setVisitDate] = useState(() => (firstOpenSlot(days[0].iso) ? days[0].iso : days[1].iso));
+  const [visitTime, setVisitTime] = useState(() => firstOpenSlot(visitDate) ?? TIME_SLOTS[0].time);
+  const pickDate = (iso: string) => {
+    setVisitDate(iso);
+    if (slotPassed(iso, visitTime)) setVisitTime(firstOpenSlot(iso) ?? TIME_SLOTS[0].time);
+  };
+
   const [pricingLoading, setPricingLoading] = useState(false);
 
   const [sheet, setSheet] = useState<'closed' | 'summary' | 'success'>('closed');
@@ -73,46 +87,21 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
   const [buyError, setBuyError] = useState<string | null>(null);
   const [newPass, setNewPass] = useState<PassDetail | null>(null);
 
-  // Partner data is optional — the page works without it. The backend is asked first;
-  // when it has nothing (e.g. an older server), the public Kel 1 / Kel 3 APIs are read directly.
-  const loadPartners = useCallback(() => {
-    if (!trail) return;
-    setPartnerLoading(true);
-    Promise.all([
-      apiService
-        .getTrailCulturalContext(trailId)
-        .catch(() => null)
-        .then(async (c) => {
-          if (!c || (c.events.length === 0 && c.stories.length === 0)) {
-            const direct = await culturalContextDirect(trail);
-            if (direct && (direct.events.length > 0 || direct.stories.length > 0)) return setCulture(direct);
-          }
-          setCulture(c);
-        }),
-      apiService.getTrailHealthSupport(trailId).then(setHealth).catch(() => setHealth(null)),
-      apiService
-        .getTrailNearbyPlaces(trailId)
-        .catch(() => null)
-        .then(async (p) => {
-          if (!p || (p.places.length === 0 && p.source === 'fallback')) {
-            const direct = await nearbyPlacesDirect(trail);
-            if (direct) return setPlaces(direct);
-          }
-          setPlaces(p);
-        }),
-    ]).finally(() => setPartnerLoading(false));
-  }, [trailId, trail]);
-
+  // The clock keeps moving while the page is open: re-check the choice whenever the schedule sheet opens.
   useEffect(() => {
-    loadPartners();
-  }, [loadPartners]);
+    if (sheet !== 'summary') return;
+    if (todayFull && visitDate === days[0].iso) pickDate(days[1].iso);
+    else if (slotPassed(visitDate, visitTime)) setVisitTime(firstOpenSlot(visitDate) ?? TIME_SLOTS[0].time);
+  }, [sheet]);
+
+  const { culture, health, places, loading: partnerLoading, reload: loadPartners } = usePartnerData(trail);
 
   useEffect(() => {
     setLoadError(null);
     apiService
       .getTrailDetail(trailId)
       .then(setTrail)
-      .catch((err) => setLoadError(err?.message || t.detail.loadError));
+      .catch((err) => setLoadError(errorText(err, t, language, t.detail.loadError)));
   }, [trailId]);
 
   useEffect(() => {
@@ -133,7 +122,7 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
       setNewPass(pass);
       setSheet('success');
     } catch (err: any) {
-      setBuyError(err?.message || t.common.error);
+      setBuyError(errorText(err, t, language, t.common.error));
     } finally {
       setBuying(false);
     }
@@ -171,7 +160,7 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
     <View style={styles.container}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 130 }}>
         {/* Hero */}
-        <ImageBackground source={{ uri: trailImage(trail.id, 'hero') }} style={styles.hero}>
+        <ImageBackground source={remoteImage(trailImage(trail.id, 'hero'))} style={styles.hero}>
           <LinearGradient
             colors={['rgba(0,35,43,0.5)', 'rgba(0,35,43,0)', 'rgba(0,35,43,0.75)']}
             locations={[0, 0.35, 1]}
@@ -233,7 +222,7 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
 
           {/* Curator */}
           <View style={styles.curator}>
-            <Image source={{ uri: trail.curator.avatar_url }} style={styles.curatorImg} />
+            <Avatar uri={trail.curator.avatar_url} name={trail.curator.name} size={48} />
             <View style={{ flex: 1 }}>
               <Text style={styles.curatorBy}>{t.detail.curatedBy}</Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -242,6 +231,18 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
               </View>
               <Text style={styles.curatorBio} numberOfLines={2}>{curatorBio(trail.curator, language)}</Text>
             </View>
+          </View>
+
+          {/* What the pass unlocks: the route is free to look at, the pass opens it up on site */}
+          <View style={styles.perks}>
+            <Text style={styles.perksTitle}>{t.detail.perksTitle}</Text>
+            <Perk icon="book-outline" text={fmt(t.detail.perksStories, { n: waypoints.length })} />
+            <Perk
+              icon="ticket-outline"
+              text={fmt(t.detail.perksVouchers, { n: waypoints.filter((w) => w.umkm_name).length })}
+            />
+            <Perk icon="footsteps-outline" text={t.detail.perksTracking} />
+            <Perk icon="heart-outline" text={fmt(t.detail.perksCurator, { name: trail.curator.name })} />
           </View>
 
           {/* Tabs */}
@@ -271,6 +272,14 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
           {tab === 'route' && (
             <View>
               <Text style={styles.hint}>{fmt(t.detail.stopsHint, { r: radius })}</Text>
+              {waypoints.length > 1 && (
+                <LinkChip
+                  label={t.detail.routeInMaps}
+                  icon="map-outline"
+                  onPress={() => openRouteInMaps(waypoints)}
+                  style={{ marginTop: 12 }}
+                />
+              )}
               <View style={{ marginTop: 16 }}>
                 {waypoints.map((wp, idx) => (
                   <View key={wp.id} style={styles.stop}>
@@ -291,6 +300,12 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
                       <Text style={styles.stopDesc}>
                         {stopText(wp.id, language, { description: wp.description }).description}
                       </Text>
+                      <LinkChip
+                        label={t.detail.stopDirections}
+                        icon="navigate-outline"
+                        onPress={() => openDirectionsTo(wp)}
+                        style={{ marginTop: 10 }}
+                      />
                       <View style={styles.voucher}>
                         <Ionicons name="pricetag" size={13} color={Colors.amber} />
                         <View style={{ flex: 1 }}>
@@ -347,7 +362,7 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
       </View>
 
       {/* Booking sheet */}
-      <Modal visible={sheet !== 'closed'} transparent animationType="slide" onRequestClose={() => setSheet('closed')}>
+      <Modal visible={sheet !== 'closed'} transparent statusBarTranslucent navigationBarTranslucent animationType="slide" onRequestClose={() => setSheet('closed')}>
         <View style={styles.overlay}>
           <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => !buying && setSheet('closed')} />
           <View style={[styles.modal, { paddingBottom: Math.max(insets.bottom, 20) + 4 }]}>
@@ -386,11 +401,14 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
                   {days.map((d) => {
                     const active = d.iso === visitDate;
+                    const full = d.iso === days[0].iso && todayFull;
                     return (
                       <TouchableOpacity
                         key={d.iso}
-                        onPress={() => setVisitDate(d.iso)}
-                        style={[styles.day, active && styles.optActive]}
+                        onPress={() => pickDate(d.iso)}
+                        disabled={full}
+                        style={[styles.day, active && styles.optActive, full && styles.optDisabled]}
+                        accessibilityState={{ selected: active, disabled: full }}
                       >
                         <Text style={[styles.dayWeek, active && styles.optTextActive]}>{d.weekday}</Text>
                         <Text style={[styles.dayNum, active && styles.optTextActive]}>{d.day}</Text>
@@ -398,16 +416,20 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
                     );
                   })}
                 </ScrollView>
+                {todayFull && <Text style={styles.slotNote}>{t.checkout.todayFull}</Text>}
 
                 <Text style={styles.fieldLabel}>{t.checkout.time}</Text>
                 <View style={styles.timeRow}>
                   {TIME_SLOTS.map((slot) => {
                     const active = slot.time === visitTime;
+                    const passed = slotPassed(visitDate, slot.time);
                     return (
                       <TouchableOpacity
                         key={slot.time}
                         onPress={() => setVisitTime(slot.time)}
-                        style={[styles.time, active && styles.optActive]}
+                        disabled={passed}
+                        style={[styles.time, active && styles.optActive, passed && styles.optDisabled]}
+                        accessibilityState={{ selected: active, disabled: passed }}
                       >
                         <Text style={[styles.timeText, active && styles.optTextActive]}>{slot.time}</Text>
                         {slot.offPeak && (
@@ -419,6 +441,9 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
                     );
                   })}
                 </View>
+                {!todayFull && visitDate === days[0].iso && TIME_SLOTS.some((s) => slotPassed(visitDate, s.time)) && (
+                  <Text style={styles.slotNote}>{t.checkout.pastSlots}</Text>
+                )}
 
                 <View style={styles.infoList}>
                   {!selectedSlot?.offPeak && (
@@ -488,7 +513,7 @@ export const TrailDetailScreen: React.FC<{ route: any; navigation: any }> = ({ r
 /* ---------- Tabs ---------- */
 
 
-const AroundTab: React.FC<{
+export const AroundTab: React.FC<{
   culture: CulturalContextResponse | null;
   places: NearbyPlaceItem[];
   rainy: boolean;
@@ -525,9 +550,9 @@ const AroundTab: React.FC<{
     <View style={{ gap: 12 }}>
       {ordered.length > 0 && (
         <>
-          <Text style={styles.groupTitle}>{t.detail.placesTitle}</Text>
+          <Text style={[styles.groupTitle, styles.firstTitle]}>{t.detail.placesTitle}</Text>
           <Text style={styles.hint}>{rainy ? t.detail.placesRainSub : t.detail.placesSub}</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingRight: 20 }} style={{ marginRight: -20 }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardRow} style={{ marginRight: -20 }}>
             {ordered.map((pl) => (
               <PlaceCard key={pl.id} place={pl} rainy={rainy} t={t} />
             ))}
@@ -546,7 +571,7 @@ const AroundTab: React.FC<{
         )
       ) : (
         <>
-          {events.length > 0 && <Text style={styles.groupTitle}>{t.detail.eventsTitle}</Text>}
+          {events.length > 0 && <Text style={[styles.groupTitle, ordered.length === 0 && styles.firstTitle]}>{t.detail.eventsTitle}</Text>}
           {events.length > 0 && (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardRow} style={{ marginRight: -20 }}>
               {events.map((ev) => (
@@ -554,7 +579,7 @@ const AroundTab: React.FC<{
               ))}
             </ScrollView>
           )}
-          {stories.length > 0 && <Text style={styles.groupTitle}>{t.detail.storiesTitle}</Text>}
+          {stories.length > 0 && <Text style={[styles.groupTitle, ordered.length === 0 && events.length === 0 && styles.firstTitle]}>{t.detail.storiesTitle}</Text>}
           {stories.length > 0 && (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardRow} style={{ marginRight: -20 }}>
               {stories.map((st) => (
@@ -570,7 +595,7 @@ const AroundTab: React.FC<{
   );
 };
 
-const SafetyTab: React.FC<{
+export const SafetyTab: React.FC<{
   health: HealthSupportResponse | null;
   loading: boolean;
   t: TranslationKeys;
@@ -603,7 +628,7 @@ const SafetyTab: React.FC<{
             <>
               <Text style={styles.groupTitle}>{t.detail.pharmaciesTitle}</Text>
               <Text style={styles.hint}>{t.detail.pharmaciesSub}</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingRight: 20 }} style={{ marginRight: -20 }}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cardRow} style={{ marginRight: -20 }}>
                 {pharmacies.map((ph, i) => (
                   <PharmacyCard key={`${ph.name}-${i}`} pharmacy={ph} t={t} />
                 ))}
@@ -617,6 +642,15 @@ const SafetyTab: React.FC<{
 };
 
 /* ---------- Small pieces ---------- */
+
+const Perk = ({ icon, text }: { icon: IconName; text: string }) => (
+  <View style={styles.perkRow}>
+    <View style={styles.perkIcon}>
+      <Ionicons name={icon} size={16} color={Colors.primary} />
+    </View>
+    <Text style={styles.perkText}>{text}</Text>
+  </View>
+);
 
 function placeHours(pl: NearbyPlaceItem, t: TranslationKeys) {
   if (pl.closed_today) return t.detail.placeClosed;
@@ -673,7 +707,7 @@ const artFor = (text: string, fallback: IconName = 'sparkles') =>
 
 /** A photo, or a designed placeholder when there is none (never an empty grey box). */
 const CardArt = ({ photo, text, fallbackIcon, style }: { photo: string | null; text: string; fallbackIcon?: IconName; style: any }) => {
-  if (photo) return <Image source={{ uri: photo }} style={style} />;
+  if (photo) return <Image source={remoteImage(photo)} style={style} />;
   const art = artFor(text, fallbackIcon);
   return (
     <LinearGradient colors={art.colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[style, styles.artBox]}>
@@ -783,7 +817,7 @@ const EventSheet = ({ event, photo, onClose, t, lang }: { event: CulturalEventIt
   const when = event ? eventWhen(event, lang) : null;
   const setting = event?.setting ? t.detail.eventSetting[event.setting] : null;
   return (
-    <Modal visible={!!event} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={!!event} transparent statusBarTranslucent navigationBarTranslucent animationType="slide" onRequestClose={onClose}>
       <View style={styles.overlay}>
         <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
         {event && (
@@ -890,13 +924,13 @@ const StorySheet = ({ story, photo, onClose, t }: { story: CulturalStoryItem | n
   const hasMap = story?.lat != null && story?.lon != null;
 
   return (
-    <Modal visible={!!story} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={!!story} transparent statusBarTranslucent navigationBarTranslucent animationType="slide" onRequestClose={onClose}>
       <View style={styles.overlay}>
         <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
         {story && (
           <View style={styles.storySheet}>
             <View>
-            {photo ? <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} /> : null}
+            {photo ? <Image source={remoteImage(photo)} style={StyleSheet.absoluteFill} /> : null}
             <LinearGradient
               colors={photo ? ['rgba(0,63,77,0.35)', 'rgba(5,32,38,0.92)'] : [Colors.primary, Colors.teal]}
               start={{ x: 0, y: 0 }}
@@ -992,11 +1026,12 @@ const PlaceCard = ({ place, rainy, t }: { place: NearbyPlaceItem; rainy: boolean
       accessibilityLabel={`${place.name}, ${t.detail.openMaps}`}
     >
       <View>
-        {place.photo_url ? (
-          <Image source={{ uri: place.photo_url }} style={styles.placeImg} />
-        ) : (
-          <View style={[styles.placeImg, { backgroundColor: Colors.mint }]} />
-        )}
+        <CardArt
+          photo={place.photo_url ?? null}
+          text={`${place.category ?? ''} ${place.name}`}
+          fallbackIcon={place.outdoor ? 'leaf' : 'storefront'}
+          style={styles.placeImg}
+        />
         {!place.outdoor && (
           <View style={[styles.placeTag, rainy && { backgroundColor: Colors.lemon }]}>
             <Ionicons name={rainy ? 'umbrella' : 'home'} size={11} color={Colors.ink} />
@@ -1300,6 +1335,12 @@ const styles = StyleSheet.create({
   curatorName: { fontSize: 15, fontWeight: '700', color: Colors.ink, flexShrink: 1 },
   curatorBio: { fontSize: 13, color: Colors.inkSoft, lineHeight: 18, marginTop: 2 },
 
+  perks: { marginTop: 14, padding: 16, gap: 10, borderRadius: 18, backgroundColor: Colors.surface, ...Shadow.card },
+  perksTitle: { fontSize: 15, fontWeight: '700', color: Colors.ink, marginBottom: 2 },
+  perkRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  perkIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: Colors.primaryPale, alignItems: 'center', justifyContent: 'center' },
+  perkText: { flex: 1, fontSize: 13, lineHeight: 18, color: Colors.inkSoft },
+
   tabs: { flexDirection: 'row', gap: 8, marginTop: 26, marginBottom: 16 },
   tab: { paddingHorizontal: 18, height: 38, borderRadius: 19, justifyContent: 'center', backgroundColor: Colors.surfaceAlt },
   tabActive: { backgroundColor: Colors.primary },
@@ -1337,6 +1378,7 @@ const styles = StyleSheet.create({
 
   rowMaps: { fontSize: 12, color: Colors.teal, fontWeight: '600', marginTop: 2 },
   groupTitle: { fontSize: 15, fontWeight: '700', color: Colors.ink, marginTop: 6 },
+  firstTitle: { marginTop: 0 },
   placeCard: { width: 216, borderRadius: 20, backgroundColor: Colors.surface, overflow: 'hidden', ...Shadow.card },
   placeImg: { width: '100%', height: 116 },
   placeTag: {
@@ -1372,7 +1414,8 @@ const styles = StyleSheet.create({
   eventFacts: { marginTop: 18, gap: 10 },
   eventFact: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   eventFactText: { flex: 1, fontSize: 14, color: Colors.ink, fontWeight: '500' },
-  cardRow: { gap: 12, paddingRight: 20, paddingBottom: 4 },
+  // paddingBottom leaves room for the cards' shadow, which a horizontal ScrollView would clip.
+  cardRow: { gap: 12, paddingRight: 20, paddingBottom: 12 },
   artBox: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   artBig: { position: 'absolute', right: -14, bottom: -16, transform: [{ rotate: '-14deg' }] },
   evCard: { width: 248, borderRadius: 20, backgroundColor: Colors.surface, overflow: 'hidden', ...Shadow.card },
@@ -1525,6 +1568,8 @@ const styles = StyleSheet.create({
   dayNum: { fontSize: 11, color: Colors.muted, marginTop: 2 },
   optActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
   optTextActive: { color: Colors.onDark },
+  optDisabled: { opacity: 0.35 },
+  slotNote: { fontSize: 12, color: Colors.muted, marginTop: 8, lineHeight: 17 },
   timeRow: { flexDirection: 'row', gap: 8 },
   time: {
     flex: 1,

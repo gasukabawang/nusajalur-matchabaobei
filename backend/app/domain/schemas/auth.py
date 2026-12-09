@@ -7,6 +7,8 @@ class UserRegisterRequest(BaseModel):
     email: EmailStr = Field(..., example="traveler@nusajalur.id")
     password: str = Field(..., min_length=6, example="password123")
     full_name: str = Field(..., min_length=2, example="Budi Santoso")
+    as_curator: bool = Field(False, description="Daftar sebagai kurator lokal (membuat profil kurator sekaligus)")
+    curator_bio: Optional[str] = Field(None, max_length=300, example="Pemerhati sejarah kampung kota Bandung.")
 
 
 class UserLoginRequest(BaseModel):
@@ -19,6 +21,7 @@ class UserResponse(BaseModel):
     email: str
     full_name: str
     created_at: datetime
+    curator_id: Optional[str] = Field(None, description="Diisi bila akun ini milik kurator lokal")
 
     class Config:
         from_attributes = True

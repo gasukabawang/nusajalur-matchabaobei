@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ActivityIndicator,
+  Image,
   StyleProp,
   StyleSheet,
   TouchableOpacity,
@@ -10,6 +11,7 @@ import {
 import { Text } from './Text';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Fonts } from '../theme/colors';
+import { remoteImage } from '../utils/image';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -127,7 +129,54 @@ export const ProgressBar: React.FC<{ pct: number; color?: string; track?: string
   </View>
 );
 
+/** Small rounded link with an icon, for secondary actions such as opening Google Maps. */
+/** Round profile photo; falls back to initials when there is no photo (e.g. a newly registered curator). */
+export const Avatar: React.FC<{ uri?: string | null; name: string; size: number }> = ({ uri, name, size }) => {
+  const box = { width: size, height: size, borderRadius: size / 2 };
+  if (uri) return <Image source={remoteImage(uri)} style={[box, { backgroundColor: Colors.mint }]} />;
+  const initials = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join('');
+  return (
+    <View style={[box, { backgroundColor: Colors.primaryPale, alignItems: 'center', justifyContent: 'center' }]}>
+      <Text style={{ color: Colors.primary, fontWeight: '800', fontSize: size * 0.36 }}>{initials || '?'}</Text>
+    </View>
+  );
+};
+
+export const LinkChip: React.FC<{
+  label: string;
+  icon: IconName;
+  onPress: () => void;
+  style?: StyleProp<ViewStyle>;
+}> = ({ label, icon, onPress, style }) => (
+  <TouchableOpacity
+    onPress={onPress}
+    style={[ui.linkChip, style]}
+    activeOpacity={0.8}
+    accessibilityRole="link"
+    accessibilityLabel={label}
+  >
+    <Ionicons name={icon} size={14} color={Colors.primary} />
+    <Text style={ui.linkChipText}>{label}</Text>
+  </TouchableOpacity>
+);
+
 export const ui = StyleSheet.create({
+  linkChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    height: 32,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    backgroundColor: Colors.primaryPale,
+  },
+  linkChipText: { fontSize: 13, fontWeight: '700', color: Colors.primary },
   pill: {
     height: 54,
     borderRadius: 27,

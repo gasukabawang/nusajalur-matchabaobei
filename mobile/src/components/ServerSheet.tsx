@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { Text, TextInput } from './Text';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Fonts } from '../theme/colors';
 import { useLanguage } from '../context/LanguageContext';
 import { fmt } from '../i18n/translations';
@@ -26,6 +27,7 @@ export const ServerSheet: React.FC<{
   onClose: () => void;
   onChanged?: (url: string) => void;
 }> = ({ visible, onClose, onChanged }) => {
+  const insets = useSafeAreaInsets();
   const { t } = useLanguage();
   const [current, setCurrent] = useState('');
   const [custom, setCustom] = useState('');
@@ -71,10 +73,10 @@ export const ServerSheet: React.FC<{
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent statusBarTranslucent navigationBarTranslucent animationType="slide" onRequestClose={onClose}>
       <View style={s.overlay}>
         <TouchableOpacity style={StyleSheet.absoluteFill} onPress={onClose} activeOpacity={1} />
-        <View style={s.sheet}>
+        <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 20) + 20 }]}>
           <View style={s.handle} />
           <View style={s.header}>
             <Text style={s.title}>{t.profile.server}</Text>

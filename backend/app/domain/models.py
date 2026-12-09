@@ -27,6 +27,8 @@ class User(Base):
     hashed_password = Column(String(255), nullable=False)
     full_name = Column(String(255), nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    # Set for accounts that belong to a local curator: they can open the curator dashboard.
+    curator_id = Column(String(36), ForeignKey("curators.id"), nullable=True)
 
     passes = relationship("Pass", back_populates="user", cascade="all, delete-orphan")
     checkins = relationship("Checkin", back_populates="user", cascade="all, delete-orphan")

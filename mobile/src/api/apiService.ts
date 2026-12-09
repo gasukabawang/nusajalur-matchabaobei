@@ -25,8 +25,8 @@ export const apiService = {
     return api.post<LoginResponse>('/auth/login', { email, password });
   },
 
-  register: async (email: string, password: string, full_name: string): Promise<LoginResponse> => {
-    return api.post<LoginResponse>('/auth/register', { email, password, full_name });
+  register: async (email: string, password: string, full_name: string, as_curator = false): Promise<LoginResponse> => {
+    return api.post<LoginResponse>('/auth/register', { email, password, full_name, as_curator });
   },
 
   // Trails
@@ -108,5 +108,14 @@ export const apiService = {
 
   getMyTrips: async (): Promise<UserTripHistory> => {
     return api.get<UserTripHistory>('/users/me/trips');
+  },
+
+  // Curator (only for accounts with curator_id)
+  getCuratorDashboard: async (): Promise<import('../types').CuratorDashboard> => {
+    return api.get('/curator/me');
+  },
+
+  createCuratorTrail: async (payload: import('../types').NewTrailPayload): Promise<Trail> => {
+    return api.post<Trail>('/curator/trails', payload);
   },
 };

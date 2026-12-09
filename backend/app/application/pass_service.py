@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,28 @@ from app.domain.schemas.pass_ticket import (
 )
 from app.infrastructure.repositories.pass_repo import PassRepository
 from app.infrastructure.repositories.trail_repo import TrailRepository
+
+
+# Passes are valid on their visit date, Bandung time (WIB has no daylight saving, so a fixed offset is exact).
+WIB = timezone(timedelta(hours=7))
+
+
+def _today_wib() -> date:
+    return datetime.now(WIB).date()
+
+
+def _visit_day(visit_dt: datetime) -> date:
+    """The calendar day a pass is for. Chosen dates are stored as midnight UTC of that day;
+    passes bought without a date store the purchase moment, which is read in WIB."""
+    if visit_dt.tzinfo is None:
+        visit_dt = visit_dt.replace(tzinfo=timezone.utc)
+    if (visit_dt.hour, visit_dt.minute, visit_dt.second, visit_dt.microsecond) == (0, 0, 0, 0):
+        return visit_dt.date()
+    return visit_dt.astimezone(WIB).date()
+
+
+def _is_expired(p: Pass) -> bool:
+    return p.status != "COMPLETED" and _visit_day(p.visit_date) < _today_wib()
 
 
 class PassService:
@@ -47,6 +69,16 @@ class PassService:
 
         visit_dt = datetime.now(timezone.utc)
         if req.visit_date:
+            if req.visit_date < _today_wib():
+                raise BadRequestException(
+                    code="VISIT_DATE_IN_PAST",
+                    message="Tanggal kunjungan tidak boleh di masa lalu.",
+                )
+            if req.visit_date == _today_wib() and req.visit_time and req.visit_time < datetime.now(WIB).strftime("%H:%M"):
+                raise BadRequestException(
+                    code="VISIT_TIME_PASSED",
+                    message="Jam kunjungan hari ini sudah lewat. Pilih jam lain atau tanggal berikutnya.",
+                )
             visit_dt = datetime.combine(req.visit_date, datetime.min.time(), tzinfo=timezone.utc)
 
         new_pass = self.pass_repo.create_pass(
@@ -80,6 +112,22 @@ class PassService:
             raise BadRequestException(
                 code="INVALID_WAYPOINT",
                 message="Titik pos tidak valid atau bukan bagian dari rute tiket ini.",
+            )
+
+        # A pass is only valid on its visit date (its price was set for that day).
+        day = _visit_day(pass_obj.visit_date)
+        today = _today_wib()
+        if pass_obj.status != "COMPLETED" and day != today:
+            if day < today:
+                if pass_obj.status != "EXPIRED":
+                    self.pass_repo.update_pass_status(pass_obj.id, "EXPIRED")
+                raise BadRequestException(
+                    code="PASS_EXPIRED",
+                    message=f"Tiket ini berlaku pada {day.isoformat()} dan sudah kedaluwarsa.",
+                )
+            raise BadRequestException(
+                code="PASS_NOT_YET_VALID",
+                message=f"Tiket ini baru berlaku pada {day.isoformat()}.",
             )
 
         # Check if already checked in
@@ -164,6 +212,9 @@ class PassService:
         completed_count = 0
 
         for p in passes:
+            if p.status == "ACTIVE" and _is_expired(p):
+                self.pass_repo.update_pass_status(p.id, "EXPIRED")
+                p.status = "EXPIRED"
             trail = p.trail
             checkins_map = {c.waypoint_id: c for c in p.checkins}
             detail = self._format_pass_detail(p, trail, p.checkins)

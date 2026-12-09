@@ -7,7 +7,16 @@ export const OFFICIAL_PROD_URL = 'https://matchabaobei.stei.fun/api/v1';
 const TOKEN_KEY = '@nusajalur_jwt_token';
 const API_URL_KEY = '@nusajalur_api_url';
 
+// Last known server, readable without awaiting (image URLs are built synchronously).
+let knownApiUrl = OFFICIAL_PROD_URL;
+export const currentApiUrl = () => knownApiUrl;
+
 export async function getActiveApiUrl(): Promise<string> {
+  knownApiUrl = await readActiveApiUrl();
+  return knownApiUrl;
+}
+
+async function readActiveApiUrl(): Promise<string> {
   try {
     const saved = await AsyncStorage.getItem(API_URL_KEY);
     // If the saved URL is an expired temporary trycloudflare URL, automatically update to active one
@@ -22,7 +31,8 @@ export async function getActiveApiUrl(): Promise<string> {
 }
 
 export async function setActiveApiUrl(url: string): Promise<void> {
-  await AsyncStorage.setItem(API_URL_KEY, url.trim().replace(/\/+$/, ''));
+  knownApiUrl = url.trim().replace(/\/+$/, '');
+  await AsyncStorage.setItem(API_URL_KEY, knownApiUrl);
 }
 
 export async function getAuthToken(): Promise<string | null> {

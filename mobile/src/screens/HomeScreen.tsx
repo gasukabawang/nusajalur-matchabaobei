@@ -21,9 +21,11 @@ import { Colors, Shadow, TAB_BAR_SPACE } from '../theme/colors';
 import { apiService } from '../api/apiService';
 import { PassDetail, Trail } from '../types';
 import { fmt } from '../i18n/translations';
+import { errorText } from '../utils/errors';
 import { ProgressBar } from '../components/ui';
 import { Coords, formatDistance, getCurrentCoords } from '../utils/location';
 import { formatIDR, trailImage, trailText } from '../utils/format';
+import { remoteImage } from '../utils/image';
 // NusaJalur serves Bandung only (partner APIs cover Bandung too).
 const SERVICE_CITY = 'bandung';
 
@@ -64,7 +66,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       // Older servers may still list Jakarta rows; only show Bandung.
       setTrails(res.trails.filter((tr) => (tr.city || '').toLowerCase().includes(SERVICE_CITY)));
     } catch (err: any) {
-      if (!(await handleAuthError(err))) setError(err?.message || t.home.loadError);
+      if (!(await handleAuthError(err))) setError(errorText(err, t, language, t.home.loadError));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -116,7 +118,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
     <View>
       {/* Hero */}
       <ImageBackground
-        source={{ uri: trailImage('trail-braga-heritage', 'hero') }}
+        source={remoteImage(trailImage('trail-braga-heritage', 'hero'))}
         style={[styles.hero, { paddingTop: insets.top + 14 }]}
       >
         <LinearGradient
@@ -165,7 +167,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
             activeOpacity={0.9}
             onPress={() => navigation.navigate('Checkin', { passId: activePass.id, trailId: activePass.trail_id })}
           >
-            <Image source={{ uri: trailImage(activePass.trail_id) }} style={styles.continueImg} />
+            <Image source={remoteImage(trailImage(activePass.trail_id))} style={styles.continueImg} />
             <View style={{ flex: 1, gap: 6 }}>
               <Text style={styles.continueLabel}>{t.home.continueTitle}</Text>
               <Text style={styles.continueTitle} numberOfLines={2}>
@@ -261,7 +263,7 @@ export const HomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
         style={styles.card}
       >
         <View>
-          <Image source={{ uri: trailImage(item.id) }} style={styles.cardImg} />
+          <Image source={remoteImage(trailImage(item.id))} style={styles.cardImg} />
           <View style={styles.themeTag}>
             <Text style={styles.themeTagText}>{t.home.themes[item.theme] ?? item.theme}</Text>
           </View>

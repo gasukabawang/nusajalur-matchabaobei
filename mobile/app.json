@@ -18,7 +18,9 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png",
         "backgroundColor": "#005F73"
       },
       "package": "fun.stei.matchabaobei.nusajalur",
@@ -39,7 +41,8 @@
           "locationWhenInUsePermission": "NusaJalur memakai lokasimu untuk check-in di pos budaya dan menampilkan rute terdekat."
         }
       ],
-      "expo-font"
+      "expo-font",
+      "expo-status-bar"
     ]
   }
 }

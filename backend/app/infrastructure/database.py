@@ -42,6 +42,22 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
+def ensure_schema() -> None:
+    """Create tables, then add columns introduced after a database was first created.
+    (create_all never alters existing tables, and the STB keeps its SQLite file across deploys.)"""
+    from sqlalchemy import inspect, text
+
+    Base.metadata.create_all(bind=engine)
+    added_columns = {"users": {"curator_id": "VARCHAR(36) REFERENCES curators(id)"}}
+    inspector = inspect(engine)
+    with engine.begin() as conn:
+        for table, columns in added_columns.items():
+            existing = {c["name"] for c in inspector.get_columns(table)}
+            for name, ddl in columns.items():
+                if name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+
+
 def get_db():
     """FastAPI database session dependency."""
     db = SessionLocal()

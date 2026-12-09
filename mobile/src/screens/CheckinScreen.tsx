@@ -16,10 +16,15 @@ import { apiService } from '../api/apiService';
 import { PassDetail, CheckinResult, Trail, Waypoint, WaypointProgress } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { fmt } from '../i18n/translations';
-import { IconCircle, LegStats, PillButton, ProgressBar } from '../components/ui';
+import { IconCircle, LegStats, LinkChip, PillButton, ProgressBar, Segmented } from '../components/ui';
+import { passDay, passState } from '../utils/pass';
+import { usePartnerData } from '../hooks/usePartnerData';
+import { openDirectionsTo, openRouteInMaps } from '../utils/maps';
+import { AroundTab, SafetyTab } from './TrailDetailScreen';
 import { splitLegs } from '../utils/legs';
+import { errorText } from '../utils/errors';
 import { Coords, LocationFailure, distanceMeters, formatDistance, watchCoords } from '../utils/location';
-import { stopText, trailText } from '../utils/format';
+import { formatDate, stopText, trailText } from '../utils/format';
 import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
 
@@ -44,6 +49,9 @@ export const CheckinScreen: React.FC<{ route: any; navigation: any }> = ({ route
   // A stop's unlocked content, shown right after check-in or when a done stop is tapped again.
   const [opened, setOpened] = useState<Unlocked | null>(null);
   const [copied, setCopied] = useState(false);
+  // While walking, nearby places and safety info sit right here, so there's no need to go back to Explore.
+  const [view, setView] = useState<'checkin' | 'around' | 'safety'>('checkin');
+  const partners = usePartnerData(trail);
 
   const loadPass = useCallback(async () => {
     const trips = await apiService.getMyTrips();
@@ -62,7 +70,7 @@ export const CheckinScreen: React.FC<{ route: any; navigation: any }> = ({ route
         const firstOpen = p.waypoints_progress.find((w) => !w.is_checked_in) ?? p.waypoints_progress[0];
         setSelectedId(firstOpen?.waypoint_id ?? null);
       } catch (err: any) {
-        setLoadError(err?.message || t.common.error);
+        setLoadError(errorText(err, t, language, t.common.error));
       }
     })();
   }, [passId]);
@@ -125,7 +133,7 @@ export const CheckinScreen: React.FC<{ route: any; navigation: any }> = ({ route
       await loadPass();
     } catch (err: any) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
-      setCheckinError(err?.message || t.checkin.failed);
+      setCheckinError(errorText(err, t, language, t.checkin.failed));
     } finally {
       setVerifying(false);
     }
@@ -191,6 +199,13 @@ export const CheckinScreen: React.FC<{ route: any; navigation: any }> = ({ route
       kcalUnit={t.common.kcalUnit}
     />
   );
+  // Check-in only works on the pass's visit date; outside it the card explains why instead.
+  const state = passState(pass);
+  const dayLabel = formatDate(`${passDay(pass)}T00:00:00`, language);
+  const dateNote =
+    state === 'expired' ? fmt(t.checkin.expiredNote, { date: dayLabel })
+    : state === 'upcoming' ? fmt(t.checkin.notYet, { date: dayLabel })
+    : null;
   const ringColor = selected?.is_checked_in ? Colors.teal : distance === null ? Colors.border : inRange ? Colors.teal : Colors.sun;
 
   let statusText: string;
@@ -220,6 +235,33 @@ export const CheckinScreen: React.FC<{ route: any; navigation: any }> = ({ route
         </View>
         <ProgressBar pct={pass.completion_percentage} />
 
+        <View style={styles.viewSwitch}>
+          <Segmented
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'checkin', label: t.checkin.title },
+              { value: 'around', label: t.detail.tabAround },
+              { value: 'safety', label: t.detail.tabSafety },
+            ]}
+          />
+        </View>
+
+        {view === 'around' && (
+          <AroundTab
+            culture={partners.culture}
+            places={partners.places?.places ?? []}
+            rainy={false}
+            loading={partners.loading}
+            onRetry={partners.reload}
+            t={t}
+            lang={language}
+          />
+        )}
+        {view === 'safety' && <SafetyTab health={partners.health} loading={partners.loading} t={t} />}
+
+        {view === 'checkin' && (
+        <>
         {/* Location card */}
         <View style={styles.radarCard}>
           <View style={[styles.ringOuter, { borderColor: ringColor + '40' }]}>
@@ -257,7 +299,13 @@ export const CheckinScreen: React.FC<{ route: any; navigation: any }> = ({ route
             </View>
           )}
 
-          {!selected?.is_checked_in && (
+          {dateNote && !selected?.is_checked_in && (
+            <View style={styles.dateNote}>
+              <Ionicons name="calendar-outline" size={16} color={state === 'expired' ? Colors.danger : Colors.amber} />
+              <Text style={styles.dateNoteText}>{dateNote}</Text>
+            </View>
+          )}
+          {!dateNote && !selected?.is_checked_in && (
             <PillButton
               label={verifying ? t.checkin.verifying : t.checkin.button}
               icon="location"
@@ -265,6 +313,14 @@ export const CheckinScreen: React.FC<{ route: any; navigation: any }> = ({ route
               loading={verifying}
               disabled={!position}
               style={{ alignSelf: 'stretch', marginTop: 18 }}
+            />
+          )}
+          {!selected?.is_checked_in && selectedWp && (
+            <LinkChip
+              label={t.checkin.directions}
+              icon="navigate-outline"
+              onPress={() => openDirectionsTo(selectedWp)}
+              style={{ alignSelf: 'center', marginTop: 14 }}
             />
           )}
           {checkinError && <Text style={styles.checkinError}>{checkinError}</Text>}
@@ -282,7 +338,12 @@ export const CheckinScreen: React.FC<{ route: any; navigation: any }> = ({ route
         </View>
 
         {/* Stops */}
-        <Text style={styles.listTitle}>{t.checkin.stops}</Text>
+        <View style={styles.listHead}>
+          <Text style={styles.listTitle}>{t.checkin.stops}</Text>
+          {(trail.waypoints?.length ?? 0) > 1 && (
+            <LinkChip label="Google Maps" icon="map-outline" onPress={() => openRouteInMaps(trail.waypoints ?? [])} />
+          )}
+        </View>
         {pass.waypoints_progress.map((wp) => {
           const isSel = wp.waypoint_id === selectedId;
           const coord = waypointFor(wp.waypoint_id);
@@ -342,10 +403,12 @@ export const CheckinScreen: React.FC<{ route: any; navigation: any }> = ({ route
             </TouchableOpacity>
           );
         })}
+        </>
+        )}
       </ScrollView>
 
       {/* Unlocked stop: story + voucher */}
-      <Modal visible={!!opened} transparent animationType="slide" onRequestClose={closeSheet}>
+      <Modal visible={!!opened} transparent statusBarTranslucent navigationBarTranslucent animationType="slide" onRequestClose={closeSheet}>
         <View style={styles.overlay}>
           <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={closeSheet} />
           {opened && (
@@ -538,9 +601,9 @@ const styles = StyleSheet.create({
   scroll: { padding: 20, paddingBottom: 40 },
   progressRow: { marginBottom: 8 },
   progressText: { fontSize: 14, fontWeight: '700', color: Colors.inkSoft },
+  viewSwitch: { marginTop: 18, marginBottom: 18 },
 
   radarCard: {
-    marginTop: 18,
     padding: 22,
     borderRadius: 32,
     backgroundColor: Colors.surface,
@@ -572,11 +635,23 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.sunPale,
   },
   demoTagText: { fontSize: 12, fontWeight: '700', color: Colors.sun },
+  dateNote: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    alignSelf: 'stretch',
+    gap: 8,
+    marginTop: 18,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: Colors.sunPale,
+  },
+  dateNoteText: { flex: 1, fontSize: 13, lineHeight: 19, color: Colors.inkSoft, fontWeight: '600' },
   checkinError: { marginTop: 12, fontSize: 13, color: Colors.danger, fontWeight: '600', textAlign: 'center' },
   links: { flexDirection: 'row', gap: 20, marginTop: 14 },
   link: { fontSize: 13, fontWeight: '700', color: Colors.primary, textDecorationLine: 'underline' },
 
-  listTitle: { letterSpacing: -0.3, fontSize: 21, fontWeight: '700', color: Colors.ink, marginTop: 28, marginBottom: 12 },
+  listHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 28, marginBottom: 12 },
+  listTitle: { letterSpacing: -0.3, fontSize: 21, fontWeight: '700', color: Colors.ink },
   stop: {
     padding: 14,
     borderRadius: 20,

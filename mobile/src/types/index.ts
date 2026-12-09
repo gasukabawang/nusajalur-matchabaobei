@@ -3,6 +3,56 @@ export interface User {
   email: string;
   full_name: string;
   created_at: string;
+  /** Set when the account belongs to a local curator. */
+  curator_id?: string | null;
+}
+
+export interface CuratorTrailSummary {
+  id: string;
+  title: string;
+  theme: string;
+  status: string;
+  waypoint_count: number;
+  price_idr: number;
+  est_kcal: number;
+  distance_km: number;
+  passes_sold: number;
+  checkins: number;
+  commission_idr: number;
+}
+
+export interface CuratorDashboard {
+  curator: { id: string; name: string; bio: string; avatar_url: string; badge?: string | null };
+  trails_count: number;
+  passes_sold: number;
+  checkins: number;
+  commission_idr: number;
+  trails: CuratorTrailSummary[];
+}
+
+export interface NewWaypointPayload {
+  name: string;
+  category: string;
+  description: string;
+  lat: number;
+  lon: number;
+  radius_m: number;
+  story_text: string;
+  umkm_name: string;
+  promo_teaser: string;
+  voucher_desc: string;
+}
+
+export interface NewTrailPayload {
+  title: string;
+  theme: string;
+  description: string;
+  district_code?: string;
+  distance_km: number;
+  est_duration_min: number;
+  est_kcal: number;
+  price_idr: number;
+  waypoints: NewWaypointPayload[];
 }
 
 export interface Curator {

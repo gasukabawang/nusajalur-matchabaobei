@@ -10,7 +10,8 @@ interface AuthContextType {
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
   loginDemo: () => Promise<void>;
-  register: (email: string, password: string, fullName: string) => Promise<void>;
+  loginDemoCurator: () => Promise<void>;
+  register: (email: string, password: string, fullName: string, asCurator?: boolean) => Promise<void>;
   logout: () => Promise<void>;
   /** Resolves to 'server' when the backend saved it, 'device' when only this phone kept the new name. */
   updateProfile: (changes: { full_name?: string; email?: string }) => Promise<'server' | 'device'>;
@@ -76,8 +77,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await login('demo@nusajalur.id', 'demo1234');
   };
 
-  const register = async (email: string, password: string, fullName: string) => {
-    const res = await apiService.register(email, password, fullName);
+  const loginDemoCurator = async () => {
+    await login('kurator@nusajalur.id', 'kurator1234');
+  };
+
+  const register = async (email: string, password: string, fullName: string, asCurator = false) => {
+    const res = await apiService.register(email, password, fullName, asCurator);
     await setAuthToken(res.access_token);
     await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(res.user));
     setToken(res.access_token);
@@ -120,6 +125,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         login,
         loginDemo,
+        loginDemoCurator,
         register,
         logout,
         updateProfile,
