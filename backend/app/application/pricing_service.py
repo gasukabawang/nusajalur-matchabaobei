@@ -1,6 +1,6 @@
 from typing import Optional
 from sqlalchemy.orm import Session
-from app.application.integration_service import IntegrationService
+from app.application.remote_integration_service import get_integration_service
 from app.core.exceptions import NotFoundException
 from app.core.utils import calculate_dynamic_pricing
 from app.domain.schemas.pricing import TrailPricingResponse
@@ -10,7 +10,7 @@ from app.infrastructure.repositories.trail_repo import TrailRepository
 class PricingService:
     def __init__(self, db: Session):
         self.trail_repo = TrailRepository(db)
-        self.integration_service = IntegrationService()
+        self.integration_service = get_integration_service()
 
     def calculate_price_for_trail(
         self,

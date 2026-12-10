@@ -1,0 +1,27 @@
+# Integration service for Proxmox CT 101. Its own compose project, separate from the
+# standby replica (backend/docker-compose.yml), which this file does not touch.
+name: nusajalur-integration
+
+services:
+  integration-service:
+    build: .
+    image: nusajalur-integration:matchabaobei
+    container_name: matchabaobei-integration-service
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.5
+    env_file: .env
+    volumes:
+      # Last good partner data (SQLite), kept across restarts and rebuilds.
+      - partner-cache:/app/data
+    ports:
+      # Host port 8100 (not used by the standby replica). Change INTEGRATION_PORT in .env if taken.
+      - "${INTEGRATION_BIND:-0.0.0.0}:${INTEGRATION_PORT:-8100}:8100"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  partner-cache:

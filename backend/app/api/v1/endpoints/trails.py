@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.application.trail_service import TrailService
 from app.application.pricing_service import PricingService
-from app.application.integration_service import IntegrationService
+from app.application.remote_integration_service import get_integration_service
 from app.core.exceptions import NotFoundException
 from app.domain.models import User
 from app.domain.schemas.trail import (
@@ -114,7 +114,7 @@ def get_trail_cultural_context(
             code="TRAIL_NOT_FOUND",
             message=f"Rute jalan kaki dengan ID '{trail_id}' tidak ditemukan.",
         )
-    return IntegrationService().get_cultural_context(trail)
+    return get_integration_service().get_cultural_context(trail)
 
 
 @router.get(
@@ -136,7 +136,7 @@ def get_trail_health_support(
             code="TRAIL_NOT_FOUND",
             message=f"Rute jalan kaki dengan ID '{trail_id}' tidak ditemukan.",
         )
-    return IntegrationService().get_health_support(trail)
+    return get_integration_service().get_health_support(trail)
 
 
 @router.get(
@@ -160,4 +160,4 @@ def get_trail_nearby_places(
             code="TRAIL_NOT_FOUND",
             message=f"Rute jalan kaki dengan ID '{trail_id}' tidak ditemukan.",
         )
-    return IntegrationService().get_nearby_places(trail, date)
+    return get_integration_service().get_nearby_places(trail, date)

@@ -27,6 +27,10 @@ services:
       - KEL1_API_KEY=${KEL1_API_KEY:-}
       - KEL2_API_KEY=${KEL2_API_KEY:-}
       - KEL3_API_KEY=${KEL3_API_KEY:-}
+      # Partner data via the integration service on Proxmox CT 101 (remote) or in-process (local).
+      - INTEGRATION_MODE=${INTEGRATION_MODE:-local}
+      - INTEGRATION_URL=${INTEGRATION_URL:-}
+      - INTEGRATION_INTERNAL_KEY=${INTEGRATION_INTERNAL_KEY:-}
     volumes:
       - ./data:/app/data
     networks:

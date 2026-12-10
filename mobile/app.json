@@ -26,7 +26,9 @@
       "package": "fun.stei.matchabaobei.nusajalur",
       "permissions": [
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
       ]
     },
     "web": {
@@ -44,6 +46,11 @@
       "expo-font",
       "expo-status-bar",
       "expo-secure-store"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "a91f64a6-caca-4030-8808-c64c0a69dd30"
+      }
+    }
   }
 }

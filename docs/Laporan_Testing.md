@@ -9,7 +9,10 @@
 | Jenis pengujian | Alat | Jumlah | Hasil |
 |---|---|---|---|
 | Unit test aplikasi mobile | Jest 30 + jest-expo + React Native Testing Library | 39 | **39 lulus** |
-| Uji API & invariant domain backend | `backend/scripts/test_api.py` (FastAPI TestClient) | 34 | **34 lulus** |
+| Uji API & invariant domain backend | `backend/scripts/test_api.py` (FastAPI TestClient) | 34 | **34 lulus** (mode `local` dan `remote`) |
+| Unit test integration-service (CT 101) | pytest + FastAPI TestClient, partner di-*mock* | 17 | **17 lulus** |
+| Uji end-to-end core → integration-service | Core mode `remote` + integration-service lokal ke API partner sungguhan | 6 skenario | **Sesuai harapan** (lihat §6.1) |
+| Uji partner mati & restart | Core mode `local`, API partner diarahkan ke alamat mati | 4 skenario | **Sesuai harapan** (lihat §6.2) |
 | Uji integrasi API produksi (termasuk API kelompok lain) | Request HTTP ke `https://matchabaobei.stei.fun` | 10 skenario | **Sesuai harapan** (lihat §5) |
 | Uji fungsional aplikasi | Uji manual di APK / Expo Go | 24 skenario | Lihat §4 |
 | Typecheck & lint | `tsc --noEmit`, `expo lint` | — | Typecheck lulus; lint tanpa temuan baru |
@@ -22,6 +25,7 @@
 | Server produksi | STB HG680P (Armbian) via Cloudflare Tunnel, `https://matchabaobei.stei.fun/api/v1` |
 | Aplikasi | Expo SDK 58, React Native 0.88, TypeScript |
 | Unit test | `jest ~30.5`, `jest-expo ~58.0`, `@testing-library/react-native ^14.1` |
+| Integration-service | FastAPI + httpx (Python 3.11 container / 3.13 lokal), pytest; target Proxmox CT 101 |
 
 Cara menjalankan:
 
@@ -33,6 +37,9 @@ cd mobile && npm test            # npm run test:coverage untuk cakupan
 cd backend
 export DATABASE_URL=sqlite:///./data/test.db   # PowerShell: $env:DATABASE_URL="sqlite:///./data/test.db"
 python scripts/seed.py && python scripts/test_api.py
+
+# Unit test integration-service
+cd integration-service && pip install -r requirements-dev.txt && python -m pytest -q
 ```
 
 ## 3. Unit test aplikasi (Jest) — 39/39 lulus
@@ -185,6 +192,30 @@ Diambil 10 Desember 2026 pukul 08.38–08.40 WIB. Rekaman lengkap: [`bukti-integ
 | T33 | B2B measured-trails -> 10 rute | ✅ |
 | T34 | Error 401/403/404/422 memakai format {'error': {'code', 'message'}} | ✅ |
 
+### 6.1 Core mode `remote` → integration-service
+
+Integration-service dijalankan lokal (`127.0.0.1:8100`, `INTERNAL_KEY` uji) dan memanggil API partner sungguhan; core dijalankan dengan `INTEGRATION_MODE=remote`.
+
+| ID | Skenario | Hasil |
+|---|---|---|
+| R01 | `test_api.py` dengan core mode `remote` | ✅ 34/34 |
+| R02 | `GET /trails/trail-braga-heritage/pricing` | ✅ 200; cuaca Open-Meteo `live`; tidak ada event Kel 3 dalam radius 2 km sesuai kesepakatan → multiplier 1,0 |
+| R03 | `nearby-places` (Kel 1) | ✅ 200, `live`, 6 tempat dalam 2,5 km |
+| R04 | `cultural-context` (Kel 3) | ✅ 200, `live`, 5 event & 5 cerita |
+| R05 | `health-support` (Kel 2, tanpa key di mesin uji) | ✅ 200, `fallback`; `/log` integration-service mencatat `401` dari Kel 2 tanpa retry |
+| R06 | Integration-service dimatikan / `X-Internal-Key` salah | ✅ semua endpoint tetap 200 dengan `source: "fallback"`; pricing selesai ±2,8 detik (satu kali timeout per request) |
+
+### 6.2 Partner mati dan container di-restart
+
+Rute `trail-braga-heritage`; Kel 1, Kel 3, dan Open-Meteo diarahkan ke alamat yang tidak aktif.
+
+| ID | Skenario | Hasil |
+|---|---|---|
+| P01 | Partner hidup | ✅ `live`: 5 event, 5 cerita, 6 tempat, cuaca |
+| P02 | Partner mati, cache masih dalam TTL | ✅ `cache`: data sama tetap tampil |
+| P03 | Partner mati, cache kedaluwarsa | ✅ `cache` + `stale: true`: data terakhir tetap tampil |
+| P04 | Partner mati **dan** proses di-restart | ✅ `cache`: data terakhir dibaca dari `partner_cache.db` (sebelum perbaikan: `fallback`, daftar kosong) |
+
 ## 7. Bug yang ditemukan & diperbaiki
 
 | No | Temuan | Penyebab | Perbaikan |
@@ -199,9 +230,12 @@ Diambil 10 Desember 2026 pukul 08.38–08.40 WIB. Rekaman lengkap: [`bukti-integ
 | 8 | Request ke server bisa menggantung tanpa batas | `fetch` tanpa timeout | Timeout 15 detik (`TIMEOUT`), 1× retry GET, pesan jelas (U10–U13) |
 | 9 | Token kedaluwarsa membuat semua layar gagal diam-diam | Tidak ada penanganan 401 | Sesi dihapus otomatis dan kembali ke layar masuk (U14–U15) |
 | 10 | Token login tersimpan tanpa enkripsi | Disimpan di AsyncStorage | Dipindah ke `expo-secure-store` dengan migrasi otomatis (U03–U04) |
+| 11 | Mode `remote`: pricing butuh ±8 detik saat CT 101 mati | Cuaca, event, dan bahaya masing-masing menunggu timeout | Memo per request + satu panggilan `/v1/route-context` untuk ketiganya → ±2,8 detik (R06) |
+| 12 | Data partner hilang setelah container di-restart saat partner mati | Cache hanya di memori | Cache juga disimpan ke `partner_cache.db` di volume data (P04) |
 
 ## 8. Catatan & risiko yang tersisa
 
-- **Kel 2 (`coffee.stei.fun`) offline** saat pengujian; fitur apotek & bahaya berjalan dengan nilai cadangan. Perlu dipastikan aktif sebelum demo.
-- Endpoint Kel 1 `/api/places` kadang merespons 2–5 detik, mendekati batas timeout backend (4 detik). Dampaknya kecil karena hasilnya di-cache 6 jam dan aplikasi punya jalur cadangan langsung ke Kel 1.
+- **Kel 2 (`coffee.stei.fun`)** sempat offline (Cloudflare 1033) lalu aktif kembali dan menjawab `401` tanpa key. Apotek & stok baru `live` setelah `KEL2_API_KEY` dari Kel 2 diisi di `.env` CT 101.
+- Endpoint Kel 1 `/api/places` kadang merespons 2–5 detik. Timeout integration-service 5 detik + retry 1×, hasil di-cache 6 jam, dan aplikasi punya jalur cadangan langsung ke Kel 1.
+- Integration-service belum diuji dari STB lewat Tailscale (menunggu deploy di CT 101). Setelah deploy, ulangi R02–R06 dan catat hasil `GET /health` & `GET /log` dari CT 101.
 - Lint masih melaporkan peringatan lama dari aturan React Compiler (`set-state-in-effect`); tidak memengaruhi fungsi dan tidak ada temuan baru dari perubahan terakhir.

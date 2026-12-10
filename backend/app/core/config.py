@@ -43,6 +43,18 @@ class Settings(BaseSettings):
     KEL3_API_KEY: Optional[str] = None
     PARTNER_TIMEOUT_SECONDS: float = 4.0
 
+    # Where partner data comes from:
+    #   local  = this service calls Kel 1/2/3 & Open-Meteo itself (original behaviour, default)
+    #   remote = ask the integration service on Proxmox CT 101 (partner keys live there only)
+    INTEGRATION_MODE: str = "local"
+    INTEGRATION_URL: Optional[str] = None  # e.g. http://100.x.y.z:8100 (Tailscale IP of CT 101)
+    INTEGRATION_INTERNAL_KEY: Optional[str] = None  # shared secret, same as INTERNAL_KEY on CT 101
+    INTEGRATION_TIMEOUT_SECONDS: float = 12.0
+
+    # Keep the last good partner data on disk (next to the database) so it survives restarts.
+    # Empty path = partner_cache.db in the same folder as DATABASE_URL.
+    PARTNER_CACHE_PERSIST: bool = True
+    PARTNER_CACHE_PATH: str = ""
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env"),

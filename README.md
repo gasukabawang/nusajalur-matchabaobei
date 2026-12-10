@@ -11,6 +11,7 @@
 | **Base URL API** | `https://matchabaobei.stei.fun/api/v1` |
 | **Swagger UI** | `https://matchabaobei.stei.fun/api/docs` |
 | **OpenAPI** | [`openapi.yaml`](openapi.yaml) · `https://matchabaobei.stei.fun/api/openapi.json` |
+| **Integration-service** | Proxmox CT 101 · [`integration-service/`](integration-service/README.txt) · kontrak [`integration-service/openapi.yaml`](integration-service/openapi.yaml) · `/docs` via Tailscale |
 | **Repositori** | `https://github.com/gasukabawang/nusajalur-matchabaobei` |
 
 ### Anggota
@@ -229,10 +230,20 @@ Infrastruktur dioptimalkan untuk **STB Fiberhome HG680P (Quad-Core ARM Cortex-A5
  │  │  gateway · nginx 1.28              core-service · FastAPI            │  │
  │  │  64 MB · 0,25 CPU        ────────▶ 256 MB · 0,5 CPU                  │  │
  │  │  rate limit 60/mnt (429)           JWT, X-API-Key, geofencing        │  │
- │  │  CORS, log JSON                    ACL ke Kel 1/2/3 & Open-Meteo ──────┼──┼──▶ API kelompok lain
+ │  │  CORS, log JSON                    cache hasil integrasi 120 dtk     │  │
  │  │                                    SQLite WAL (backend/data/)        │  │
- │  └──────────────────────────────────────────────────────────────────────┘  │
- └────────────────────────────────────────────────────────────────────────────┘
+ │  └──────────────────────────────────────────┬───────────────────────────┘  │
+ └─────────────────────────────────────────────┼──────────────────────────────┘
+                                               │ Tailscale (WireGuard) · X-Internal-Key
+                                               ▼
+ ┌────────────────────────────────────────────────────────────────────────────┐
+ │ Proxmox CT 101 (LXC)                                                       │
+ │  integration-service · FastAPI · 128 MB · 0,5 CPU · port 8100              │
+ │  ACL: timeout 5 dtk, retry 1×, cache + cachedAt, status live/stale/offline │
+ │  API key partner hanya di .env CT 101                                      │
+ └──────────┬───────────────────┬───────────────────┬──────────────┬──────────┘
+            ▼                   ▼                   ▼              ▼
+     Kel 1 · Bolang      Kel 2 · SIGAP        Kel 3 · KKB      Open-Meteo
 ```
 
 | Komponen | Peran | Batas sumber daya |
@@ -240,10 +251,28 @@ Infrastruktur dioptimalkan untuk **STB Fiberhome HG680P (Quad-Core ARM Cortex-A5
 | **cloudflared** | Meneruskan `https://matchabaobei.stei.fun/api/*` ke STB tanpa membuka port | 64 MB · 0,25 CPU · `restart: unless-stopped` |
 | **Nginx host** | Proxy port 80 → gateway (port 8090); selain `/api/*` dijawab 404 | — |
 | **gateway** (Nginx 1.28-alpine) | CORS, rate limit 60 req/menit per IP asli (`CF-Connecting-IP`), 300 req/menit khusus `/media/`, halaman `429` berformat JSON, log JSON | 64 MB · 0,25 CPU · `restart: unless-stopped` |
-| **core-service** (FastAPI) | Seluruh logika domain, autentikasi, integrasi partner, relay foto | 256 MB · 0,5 CPU · `restart: unless-stopped` |
+| **core-service** (FastAPI) | Seluruh logika domain, autentikasi, aturan harga, relay foto; meneruskan kebutuhan data partner ke integration-service | 256 MB · 0,5 CPU · `restart: unless-stopped` |
 | **SQLite (WAL)** | Penyimpanan di volume `backend/data/` | — |
+| **integration-service** (CT 101, di luar STB) | Adapter Kel 1/2/3 & Open-Meteo, timeout/retry/cache, `GET /health` & `GET /log` | 128 MB · 0,5 CPU · `restart: unless-stopped` |
 
 Total batas seluruh container adalah **384 MB RAM dan 1 CPU** dari 2 GB RAM dan 4 core STB, sehingga sistem operasi, Nginx host, dan proses lain tetap punya ruang. core-service mendapat porsi terbesar karena memuat Python, cache partner (maks. 200 entri), dan cache foto (±12 MB); gateway dan tunnel cukup 64 MB karena hanya meneruskan trafik. Pemakaian aktual dapat dipantau dengan `docker stats --no-stream` dan `free -h`. Docker disimpan di USB (`/mnt/usb/docker`) agar eMMC STB awet.
+
+**Kenapa integrasi dijalankan di luar STB.**
+1. **Sumber daya STB terbatas.** RAM 2 GB dan batas container 384 MB sudah dipakai gateway, core, dan tunnel. Pemanggilan ke empat API luar (koneksi menunggu, retry, cache) dipindah agar tidak bersaing dengan permintaan pengguna.
+2. **Ketentuan tugas.** Integrasi antar-kelompok dijalankan sebagai layanan terpisah, dan API key kelompok lain disimpan di satu tempat saja (`.env` CT 101), tidak di STB maupun aplikasi.
+3. **Isolasi gangguan.** Bila partner lambat atau CT 101 mati, core tetap menjawab dari cache 120 detik atau nilai cadangan berlabel; aplikasi tidak ikut menggantung.
+
+CT 101 tidak punya IP publik, sehingga STB menjangkaunya lewat **Tailscale** (jaringan privat WireGuard). Cadangannya **Cloudflare Quick Tunnel** dari CT 101 yang tidak memakai token tunnel STB. Detail: [`integration-service/README.txt`](integration-service/README.txt).
+
+| Tautan | Alamat |
+|--------|--------|
+| API produksi | `https://matchabaobei.stei.fun/api/v1` |
+| Swagger / API registry | `https://matchabaobei.stei.fun/api/docs` |
+| Kontrak core | [`openapi.yaml`](openapi.yaml) |
+| Kontrak integration-service | [`integration-service/openapi.yaml`](integration-service/openapi.yaml) · `http://<IP Tailscale CT 101>:8100/docs` (privat) |
+| Kel 1 · Bolang | `https://bertigasamatitut.stei.fun` |
+| Kel 2 · SIGAP | `https://coffee.stei.fun/api` |
+| Kel 3 · KKB | `https://ciciclaypot.stei.fun` |
 
 **Relay foto Wikimedia.** Wikimedia menolak *User-Agent* bawaan Android (`okhttp`), sehingga aplikasi Android mengambil foto lewat `GET /api/v1/media/wikimedia/{path}`. Backend mengambilnya dengan User-Agent yang sah, menyimpan cache di memori (±12 MB), dan mengirim `Cache-Control` 30 hari.
 
@@ -259,7 +288,8 @@ Total batas seluruh container adalah **384 MB RAM dan 1 CPU** dari 2 GB RAM dan 
 | Akses publik | **Cloudflare Tunnel** | HTTPS & proteksi DDoS tanpa IP publik atau membuka port router | Port forwarding (tidak aman, IP dinamis) |
 | Auth pengguna | **JWT** (HS256, bcrypt) | Stateless, cocok untuk aplikasi mobile; tidak perlu tabel sesi | Session cookie (kurang cocok untuk mobile) |
 | Auth antar-kelompok | **API key per kelompok** (hash SHA-256) | Sederhana untuk server-to-server, bisa dicabut per kelompok tanpa memengaruhi yang lain | OAuth2 client credentials (berlebihan untuk skala tugas) |
-| Integrasi partner | **httpx + cache memori TTL** | Timeout ketat dan cache tanpa Redis (hemat RAM) | Redis (container tambahan) |
+| Integrasi partner | **integration-service terpisah (FastAPI + httpx + cache memori TTL)** di Proxmox CT 101 | Beban pemanggilan partner keluar dari STB; key partner di satu tempat; cache tanpa Redis | Redis (container tambahan); integrasi di dalam core STB (tetap ada sebagai rollback) |
+| Jaringan STB ↔ CT 101 | **Tailscale** | Jaringan privat terenkripsi tanpa IP publik atau subdomain baru; jalan juga di LXC tanpa TUN (userspace) | Membuka port publik; memakai ulang tunnel STB (dilarang, token bentrok) |
 | Aplikasi | **React Native (Expo SDK 58)** + TypeScript | Satu basis kode Android/iOS, Expo Go untuk uji cepat, EAS untuk APK | Flutter (di luar cakupan mata kuliah) |
 
 ---
@@ -289,21 +319,23 @@ Total batas seluruh container adalah **384 MB RAM dan 1 CPU** dari 2 GB RAM dan 
 | Arah | Kelompok | Base URL | Data | Dipakai untuk fitur |
 |------|----------|----------|------|---------------------|
 | NusaJalur → | **Kel 1 · `k01-bertiga sama titut`** (Bolang API · Katalog Tempat) | `https://bertigasamatitut.stei.fun` | Tempat wisata, jam buka, foto | Tab **Sekitar**: tempat menarik dalam 2,5 km dari rute, dengan status buka/tutup pada tanggal kunjungan |
-| NusaJalur → | **Kel 2 · `k01-coffee`** (Health & Wellbeing) | `https://coffee.stei.fun` | Fasilitas kesehatan (apotek), ringkasan stok, peringatan bahaya | Tab **Keamanan** (apotek terdekat) dan aturan **reschedule gratis** saat ada bahaya |
-| NusaJalur → | **Kel 3 · `k01-cici claypot`** (Kisah & Kalender Budaya) | `https://ciciclaypot.stei.fun` | Event budaya, cerita budaya sekitar | **Harga dinamis** (multiplier event) dan tab **Sekitar** (event & cerita) |
+| NusaJalur → | **Kel 2 · `k01-coffee`** (SIGAP · Health & Wellbeing) | `https://coffee.stei.fun/api` | Fasilitas kesehatan (apotek), ringkasan stok P3K & obat umum, peringatan bahaya | Tab **Keamanan** (apotek terdekat) dan aturan **reschedule gratis** saat ada bahaya |
+| NusaJalur → | **Kel 3 · `k01-cici claypot`** (KKB · Kisah & Kalender Budaya) | `https://ciciclaypot.stei.fun` | Event budaya, cerita budaya sekitar | **Harga dinamis** (multiplier event) dan tab **Sekitar** (event & cerita) |
 | NusaJalur → | Open-Meteo (publik) | `https://api.open-meteo.com` | Prakiraan peluang hujan | Harga dinamis & reschedule gratis |
-| → NusaJalur | **Kel 2 · `k01-coffee`** | `https://matchabaobei.stei.fun/api/v1/public` | Rute terukur (jarak, langkah, kalori), pos terdekat | Rekomendasi rute jalan kaki untuk program kebugaran |
+| → NusaJalur | **Kel 2 · `k01-coffee`** | `https://matchabaobei.stei.fun/api/v1/public` | Rute terukur (jarak, langkah, kalori), pos terdekat | Fitur **"Jalan sehat"** di SIGAP: rute sesuai target kalori dan pos wisata terdekat |
 
 ### 7.2 Kesepakatan teknis
 
-| Butir | Kel 1 | Kel 2 | Kel 3 |
-|-------|-------|-------|-------|
-| Endpoint yang dipakai NusaJalur | `GET /api/places` | `GET /api/faskes?kategori=Apotek` · `GET /api/public/stok-summary` · `GET /api/public/hazard-alerts` | `GET /api/events` · `GET /api/stories/nearby?lat=&lon=` |
-| Autentikasi | Endpoint baca publik; `X-API-Key` dikirim bila diisi (`KEL1_API_KEY`) | `X-API-Key` (`KEL2_API_KEY`) untuk `/api/public/*` | Endpoint baca publik; `X-API-Key` dikirim bila diisi (`KEL3_API_KEY`) |
-| Format | JSON; daftar di `data` | JSON; daftar langsung atau di `data` | JSON; daftar langsung atau di `data`/`items` |
-| Field yang diandalkan | `id`, `name`, `category`, `lat`, `lon`, `outdoor`, `opening_hours.{mon..sun}`, `photo.url`/`credit` | Apotek: `id`, `name`/`nama`, `lat`, `lon`/`lng`, `address`/`alamat`; stok: `p3k`, `obat_umum`, `confidence`; bahaya: `title`/`type`, `severity`, `lat`, `lon`, `district_code` | Event: `id`, `name`, `start_date`, `end_date`, `setting`, `expected_attendance`, `location_name`, `lat`, `lon`; cerita: `story_id`, `title`, `excerpt` |
-| Frekuensi panggilan dari NusaJalur | Maks. 1×/6 jam (cache) | Apotek & stok 1×/10 mnt, bahaya 1×/5 mnt (cache) | Event 1×/jam, cerita 1×/24 jam (cache) |
-| Bila layanan tidak tersedia | NusaJalur memakai cache lama atau menyembunyikan daftar tempat | NusaJalur menampilkan "data tidak tersedia"; pembelian tetap jalan | Multiplier = 1,0 (tanpa kenaikan harga); daftar event kosong |
+| Butir | Kel 1 · Bolang | Kel 2 · SIGAP | Kel 3 · KKB |
+|-------|----------------|---------------|-------------|
+| Endpoint yang dipakai | `GET /api/places?limit=100` | `GET /api/public/faskes?kategori=Apotek` · `GET /api/public/stok-summary` · `GET /api/public/hazard-alerts` | `GET /api/events?lat&lon&radius_km=2&from&to` · `GET /api/stories/nearby?lat&lon&radius_km=2` |
+| Autentikasi | Endpoint baca publik; `X-API-Key` dikirim bila diisi | `X-API-Key` per kelompok | Endpoint di atas publik; `/api/feed` butuh `X-API-Key` per kelompok (tidak dipakai) |
+| Arti error | — | `401` key salah · `403` key dicabut · `429` kuota habis | — |
+| Field yang diandalkan | `id`, `name`, `category`, `lat`, `lon`, `outdoor`, `opening_hours.{mon..sun}`, `photo.url`/`credit` | Apotek: `id`, `name`/`nama`, `lat`, `lon`/`lng`, `address`/`alamat`; stok: `p3k`, `obat_umum`, `confidence`; bahaya: `title`/`type`, `severity`, `lat`, `lon`, `district_code` | Event: `id`, `name`, `start_date`, `end_date`, `setting`, `expected_attendance`, `location_text`/`location`; cerita: `story_id`, `title`, `excerpt` |
+| Aturan pemakaian | Radius 2,5 km dari rute; indoor didahulukan bila peluang hujan ≥ 70% | Apotek terdekat (maks. 5) + stok; bahaya dalam 5 km atau wilayah yang sama | Kehadiran > 2000 → harga ×1,2; ≥ 500 → ×1,1 (hanya bila peluang hujan < 70%) |
+| Frekuensi panggilan (cache) | Maks. 1×/6 jam | Apotek & stok 1×/10 mnt, bahaya 1×/5 mnt | Event 1×/jam, cerita 1×/24 jam |
+| Bila layanan tidak tersedia | Cache lama (`stale`) atau daftar kosong | "Data tidak tersedia"; pembelian tetap jalan | Multiplier 1,0; daftar event kosong |
+| Status di README partner | Belum mencantumkan NusaJalur (permintaan dikirim ke Kel 1) | Mencantumkan NusaJalur sebagai pemakai & penyedia | Mencantumkan NusaJalur |
 
 Sebaliknya, NusaJalur menyediakan untuk kelompok lain:
 
@@ -312,19 +344,20 @@ Sebaliknya, NusaJalur menyediakan untuk kelompok lain:
 | `GET /public/measured-trails` | `min_kcal`, `max_kcal` | `trail_id`, `title`, `theme`, `distance_km`, `est_duration_min`, `est_steps`, `est_kcal`, `difficulty`, `waypoints_count` |
 | `GET /public/destinations-nearby` | `lat`, `lon`, `radius_m` | Pos wisata (`name`, `category`, `lat`, `lon`, `distance_m`), rute induk, `umkm_name`, `promo_teaser` |
 
-Batas pemakaian 60 req/menit per IP; skema dijaga stabil (*Published Language*) dan perubahan diumumkan lewat kontrak OpenAPI.
+Kel 2 (SIGAP) memanggil kedua endpoint ini dengan `X-API-Key` untuk fitur "Jalan sehat". Batas pemakaian 60 req/menit per IP; skema dijaga stabil (*Published Language*) dan perubahan diumumkan lewat kontrak OpenAPI.
 
 ### 7.3 Ketahanan integrasi
 
-Semua panggilan ke partner melewati satu lapisan (*Anti-Corruption Layer*) di [`integration_service.py`](backend/app/application/integration_service.py):
+Semua panggilan ke partner melewati satu lapisan (*Anti-Corruption Layer*) di **integration-service** pada CT 101 ([`integration-service/app/`](integration-service/app/)):
 
-1. **Timeout 4 detik** per panggilan (`PARTNER_TIMEOUT_SECONDS`), agar respons ke aplikasi tidak ikut menggantung.
-2. **Cache TTL di memori** (maks. 200 entri): cuaca 30 menit, event 1 jam, cerita 24 jam, apotek 10 menit, bahaya 5 menit, tempat 6 jam.
-3. **Data cache lama** dipakai saat partner gagal (`source: "cache"`, `stale: true`).
-4. **Nilai cadangan** bila tidak ada cache sama sekali (`source: "fallback"`): multiplier 1,0, peluang hujan "unknown", daftar kosong dengan label yang jelas.
-5. **Cadangan di aplikasi:** bila backend gagal memuat data partner, aplikasi mengambil langsung endpoint publik Kel 1 dan Kel 3 dengan timeout 8 detik ([`partners.ts`](mobile/src/api/partners.ts)).
-
-Setiap respons membawa field `source` (`live` / `cache` / `fallback`), sehingga asal data bisa diverifikasi saat demo.
+1. **Timeout 5 detik** per panggilan (`PARTNER_TIMEOUT_SECONDS`).
+2. **Retry 1×** hanya untuk GET yang gagal karena timeout, jaringan, atau 5xx. `401/403/429` tidak diulang, tetapi tercatat di `GET /log`.
+3. **Cache respons terakhir yang sukses** dengan label `cachedAt`: cuaca 30 menit, event 1 jam, cerita 24 jam, apotek & stok 10 menit, bahaya 5 menit, tempat 6 jam.
+4. **Status per bagian:** `live`, `cache`, `stale` (partner gagal, dipakai cache lama), `offline` (tidak ada cache: daftar kosong). Data **tidak pernah dikarang**.
+5. **Cache bertahan saat restart.** Setiap respons partner yang berhasil juga disimpan ke SQLite kecil (`partner_cache.db`) di volume data, baik di integration-service maupun di core STB (`backend/data/`). Setelah container di-restart atau di-rebuild, data terakhir dibaca kembali dari file itu, sehingga saat partner mati aplikasi tetap menampilkan data terakhir, bukan daftar kosong.
+6. **Core di STB** memanggil integration-service dengan `X-Internal-Key` (timeout 12 detik, cache 120 detik). Bila CT 101 tidak terjangkau, core memakai cache terakhir atau nilai cadangan (`source: "fallback"`: multiplier 1,0, peluang hujan "unknown", daftar kosong). Status dipetakan ke field `source` yang sudah dipakai aplikasi: `live` / `cache` / `fallback`.
+7. **Rollback:** kode integrasi lama di core ([`integration_service.py`](backend/app/application/integration_service.py)) tetap ada dan dipilih dengan `INTEGRATION_MODE=local`; mode CT 101 memakai `INTEGRATION_MODE=remote` ([`remote_integration_service.py`](backend/app/application/remote_integration_service.py)).
+8. **Cadangan di aplikasi:** bila backend gagal memuat data partner, aplikasi mengambil langsung endpoint publik Kel 1 dan Kel 3 dengan timeout 8 detik ([`partners.ts`](mobile/src/api/partners.ts)).
 
 ### 7.4 Bukti pemanggilan
 
@@ -345,13 +378,15 @@ Baris terakhir sekaligus menjadi bukti skenario gangguan: saat satu partner mati
 
 | Skenario | Dampak tanpa penanganan | Penanganan di NusaJalur |
 |----------|-------------------------|-------------------------|
-| **API kelompok lain mati / lambat** | Halaman detail rute menggantung, pembelian gagal | Timeout 4 detik → cache lama → nilai cadangan; harga tetap dihitung (multiplier 1,0); aplikasi menampilkan pesan, tidak crash. Teruji saat Kel 2 offline (lihat §7.4) |
-| **Partner membalas 401/403** (key salah/dicabut) | Data partner hilang tanpa penjelasan | Diperlakukan sama seperti partner mati (cache/fallback); status dan latensi setiap panggilan tercatat di log backend (`Partner GET ... status=403`); key diperbarui lewat `.env` tanpa ubah kode |
+| **API kelompok lain mati / lambat** | Halaman detail rute menggantung, pembelian gagal | Timeout 5 detik + retry 1× di integration-service → cache lama (`stale`) → daftar kosong (`offline`); harga tetap dihitung (multiplier 1,0); aplikasi menampilkan pesan, tidak crash. Teruji saat Kel 2 offline (lihat §7.4) |
+| **API partner dicabut permanen** | Bagian dari partner hilang | Data terakhir yang tersimpan di `partner_cache.db` tetap ditampilkan, juga setelah restart; fitur inti (rute, tiket, check-in) tidak bergantung pada partner |
+| **Partner membalas 401/403** (key salah/dicabut) | Data partner hilang tanpa penjelasan | Diperlakukan sama seperti partner mati (cache/fallback); status dan latensi setiap panggilan tercatat di `GET /log` integration-service; key diperbarui lewat `.env` CT 101 tanpa ubah kode |
 | **Partner membalas 429** | Panggilan terus ditolak | Cache TTL membatasi frekuensi panggilan (mis. tempat 1×/6 jam), sehingga kuota partner jarang tersentuh; saat ditolak dipakai cache |
 | **Lonjakan permintaan ke NusaJalur** | STB kehabisan RAM/CPU dan hang | Rate limit 60 req/menit per IP di gateway (`429` JSON); `mem_limit`/`cpus` per container; cache mengurangi kerja ulang; Cloudflare menyerap trafik di edge |
 | **Aplikasi menerima 429** | Pengguna bingung | Kode `RATE_LIMIT_EXCEEDED` diterjemahkan: "Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi." |
 | **Koneksi pengguna lemah / putus** | Layar loading tanpa akhir | Timeout 15 detik di aplikasi, 1× retry otomatis untuk GET (bukan POST, agar tiket tidak terbeli dua kali), pesan `NETWORK_ERROR`/`TIMEOUT` yang jelas |
 | **Token kedaluwarsa** | Semua request gagal diam-diam | Backend `401 INVALID_TOKEN` → aplikasi menghapus sesi dan kembali ke layar masuk dengan pesan "Sesi kamu sudah berakhir" |
+| **CT 101 / Tailscale putus** | Data partner tidak bisa diambil | Core memakai cache 120 detik lalu nilai cadangan berlabel; harga tetap dihitung; bisa rollback ke `INTEGRATION_MODE=local` tanpa ubah kode |
 | **STB mati / restart** | Layanan tidak bisa diakses | `restart: unless-stopped` menyalakan ulang container otomatis; data aman di volume SQLite |
 | **Container core-service crash** | API 502 | Docker me-restart container; gateway mengembalikan 502 sementara, aplikasi menampilkan pesan dan bisa dicoba ulang |
 
@@ -630,6 +665,27 @@ npm run test:coverage    # dengan laporan cakupan
 
 Fetch di-*mock* untuk unit test; integrasi dengan API sungguhan diuji lewat uji fungsional dan `test_api.py`.
 
+### 13.3 Uji integration-service — 17/17 lulus
+
+```bash
+cd integration-service
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+| Yang diuji | Hasil yang diharapkan |
+|------------|-----------------------|
+| `X-Internal-Key` tidak ada / salah / belum diatur | `401 INVALID_INTERNAL_KEY` / `503 INTERNAL_KEY_NOT_SET`; `/health` tetap publik |
+| Retry | GET diulang 1× saat 5xx/timeout; 4xx tidak diulang |
+| Cache | `live` → `cache` dalam TTL → `stale` dengan `cachedAt` lama saat partner gagal → `offline` + daftar kosong bila tidak ada cache |
+| Cache disk | Setelah restart (memori kosong) dan partner mati, data terakhir dibaca dari `partner_cache.db` dengan `cachedAt` aslinya |
+| Adapter Kel 1 | Radius 2,5 km, indoor didahulukan saat peluang hujan ≥ 70% |
+| Adapter Kel 2 / Kel 3 | Header `X-API-Key`, penggabungan stok apotek, normalisasi `expected_attendance` & lokasi, radius 2 km |
+| Validasi | `stops` tidak valid → `422 VALIDATION_ERROR` |
+| `/v1/route-context` & `/log` | Cuaca + event + bahaya digabung dalam satu respons; log mencatat panggilan tanpa menyimpan key |
+
+`test_api.py` (34/34) juga lulus pada **kedua mode** core: `INTEGRATION_MODE=local` dan `INTEGRATION_MODE=remote` (terhubung ke integration-service). Saat integration-service dimatikan atau key internal salah, semua endpoint integrasi tetap `200` dengan `source: "fallback"`.
+
 ---
 
 ## 14. Struktur Direktori
@@ -642,7 +698,7 @@ NusaJalur-matchabaobei/
 │   │   ├── core/                   # Config, security, exceptions, utils (Haversine, harga, bagi hasil)
 │   │   ├── domain/                 # Model ORM & schema DTO
 │   │   ├── infrastructure/         # Database & repository
-│   │   ├── application/            # Service: auth, trail, pricing, pass, curator, integration (ACL), public
+│   │   ├── application/            # Service: auth, trail, pricing, pass, curator, integration (lokal & remote), public
 │   │   └── api/v1/endpoints/       # health, auth, users, trails, passes, curator, media, public
 │   ├── docker/
 │   │   ├── core/Dockerfile         # Python 3.11-slim (ARM64 & AMD64)
@@ -665,6 +721,13 @@ NusaJalur-matchabaobei/
 │   │   └── utils/                  # format, lokasi, tiket, error, gambar, peta
 │   ├── app.json · eas.json         # Konfigurasi Expo & build EAS
 │   └── jest.setup.js
+├── integration-service/            # Layanan integrasi di Proxmox CT 101 (di luar STB)
+│   ├── app/                        # main.py, partner_client.py (timeout/retry/cache memori + disk), adapters/ (kel1, kel2, kel3, weather)
+│   ├── scripts/                    # setup_tailscale.sh, quick_tunnel.sh, stb_set_integration_url.sh
+│   ├── tests/                      # pytest
+│   ├── Dockerfile · docker-compose.yml · .env.example
+│   ├── openapi.yaml                # Kontrak integration-service
+│   └── README.txt
 ├── docs/                           # Laporan testing, bukti integrasi
 ├── openapi.yaml                    # Kontrak API (hasil export_openapi.py)
 ├── .env.example
@@ -743,6 +806,27 @@ docker compose exec core-service python scripts/seed.py # bila data seed berubah
    }
    ```
 4. **Cloudflared:** `sudo systemctl enable --now cloudflared`.
+
+### Integration-service di Proxmox CT 101
+
+Panduan lengkap: [`integration-service/README.txt`](integration-service/README.txt). Ringkasnya:
+
+1. **Di CT 101** (replika standby & tunnel yang di-stop tidak disentuh):
+   ```bash
+   cd ~/nusajalur-matchabaobei && git pull origin main
+   cd integration-service
+   cp .env.example .env && nano .env        # INTERNAL_KEY (openssl rand -hex 32), KEL2_API_KEY, dst.
+   sudo docker compose up -d --build
+   curl -s http://127.0.0.1:8100/health
+   sudo bash scripts/setup_tailscale.sh nusajalur-ct101
+   ```
+2. **Di STB:** pasang Tailscale ke tailnet yang sama, lalu isi `INTEGRATION_INTERNAL_KEY` di `backend/.env` dan jalankan:
+   ```bash
+   sudo bash integration-service/scripts/setup_tailscale.sh nusajalur-stb
+   bash integration-service/scripts/stb_set_integration_url.sh http://<IP Tailscale CT 101>:8100
+   ```
+   Skrip mengubah `INTEGRATION_MODE=remote`, membuat ulang **core-service saja**, dan mengecek `/health` dari dalam container. Setelah teruji, kosongkan `KEL*_API_KEY` di `.env` STB.
+3. **Rollback:** `bash integration-service/scripts/stb_set_integration_url.sh --local`.
 
 ---
 

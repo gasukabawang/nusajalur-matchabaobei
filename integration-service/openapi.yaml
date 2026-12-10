@@ -1,0 +1,299 @@
+openapi: 3.1.0
+info:
+  title: NusaJalur Integration Service
+  description: Lapisan integrasi (Anti-Corruption Layer) NusaJalur untuk API Kel 1,
+    Kel 2, Kel 3, dan Open-Meteo. Semua endpoint `/v1/*` dan `/log` wajib header `X-Internal-Key`.
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      tags:
+      - Status
+      summary: Status layanan (tanpa kunci)
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /log:
+    get:
+      tags:
+      - Status
+      summary: N panggilan partner terakhir
+      operationId: call_log_log_get
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: x-internal-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Internal-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/route-context:
+    get:
+      tags:
+      - Integrasi
+      summary: Cuaca (Open-Meteo), event (Kel 3) & bahaya (Kel 2) untuk harga dinamis
+      operationId: route_context_v1_route_context_get
+      parameters:
+      - name: lat
+        in: query
+        required: true
+        schema:
+          type: number
+          maximum: 90
+          minimum: -90
+          description: Lintang titik rute
+          title: Lat
+        description: Lintang titik rute
+      - name: lon
+        in: query
+        required: true
+        schema:
+          type: number
+          maximum: 180
+          minimum: -180
+          description: Bujur titik rute
+          title: Lon
+        description: Bujur titik rute
+      - name: date
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: YYYY-MM-DD
+          title: Date
+        description: YYYY-MM-DD
+      - name: region
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Region
+      - name: x-internal-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Internal-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/cultural-context:
+    get:
+      tags:
+      - Integrasi
+      summary: Event & kisah budaya di sekitar rute (Kel 3)
+      operationId: cultural_context_v1_cultural_context_get
+      parameters:
+      - name: lat
+        in: query
+        required: true
+        schema:
+          type: number
+          maximum: 90
+          minimum: -90
+          description: Lintang titik rute
+          title: Lat
+        description: Lintang titik rute
+      - name: lon
+        in: query
+        required: true
+        schema:
+          type: number
+          maximum: 180
+          minimum: -180
+          description: Bujur titik rute
+          title: Lon
+        description: Bujur titik rute
+      - name: x-internal-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Internal-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/health-support:
+    get:
+      tags:
+      - Integrasi
+      summary: Apotek, stok P3K/obat umum & peringatan bahaya (Kel 2 SIGAP)
+      operationId: health_support_v1_health_support_get
+      parameters:
+      - name: lat
+        in: query
+        required: true
+        schema:
+          type: number
+          maximum: 90
+          minimum: -90
+          description: Lintang titik rute
+          title: Lat
+        description: Lintang titik rute
+      - name: lon
+        in: query
+        required: true
+        schema:
+          type: number
+          maximum: 180
+          minimum: -180
+          description: Bujur titik rute
+          title: Lon
+        description: Bujur titik rute
+      - name: region
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Region
+      - name: x-internal-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Internal-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/places:
+    get:
+      tags:
+      - Integrasi
+      summary: Tempat wisata dalam 2,5 km dari rute (Kel 1); indoor di atas saat hujan
+      operationId: places_v1_places_get
+      parameters:
+      - name: stops
+        in: query
+        required: true
+        schema:
+          type: string
+          description: 'Pos rute berurutan: ''lat,lon;lat,lon'''
+          title: Stops
+        description: 'Pos rute berurutan: ''lat,lon;lat,lon'''
+      - name: date
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: YYYY-MM-DD, untuk jam buka & prakiraan hujan
+          title: Date
+        description: YYYY-MM-DD, untuk jam buka & prakiraan hujan
+      - name: x-internal-key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Internal-Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+components:
+  schemas:
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError

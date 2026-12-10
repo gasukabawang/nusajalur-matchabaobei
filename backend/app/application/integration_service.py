@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
+from app.application import partner_cache_store
 from app.core.config import settings
 from app.domain.models import Trail
 from app.domain.schemas.integration import (
@@ -50,21 +51,33 @@ def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 def _cache_get(key: str) -> Tuple[Optional[Any], bool, bool]:
-    """Returns (data, hit, is_stale)."""
+    """Returns (data, hit, is_stale).
+
+    Memory first; after a restart the last good copy is read back from disk (partner_cache_store).
+    """
     entry = _CACHE.get(key)
     if not entry:
-        return None, False, False
+        entry = partner_cache_store.load(key)
+        if not entry:
+            return None, False, False
+        _remember(key, entry)
     expires_at, data = entry
     is_stale = time.time() > expires_at
     return data, True, is_stale
 
 
-def _cache_set(key: str, data: Any, ttl_seconds: int) -> None:
-    if len(_CACHE) >= _MAX_CACHE_ENTRIES:
-        # Evict oldest entry
+def _remember(key: str, entry: Tuple[float, Any]) -> None:
+    if key not in _CACHE and len(_CACHE) >= _MAX_CACHE_ENTRIES:
+        # Evict oldest entry (it stays on disk)
         oldest_key = next(iter(_CACHE))
         _CACHE.pop(oldest_key, None)
-    _CACHE[key] = (time.time() + ttl_seconds, data)
+    _CACHE[key] = entry
+
+
+def _cache_set(key: str, data: Any, ttl_seconds: int) -> None:
+    expires_at = time.time() + ttl_seconds
+    _remember(key, (expires_at, data))
+    partner_cache_store.save(key, expires_at, data)
 
 
 def _fetch_json(
