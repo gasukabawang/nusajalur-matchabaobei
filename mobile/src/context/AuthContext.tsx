@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { User } from '../types';
 import { apiService } from '../api/apiService';
-import { setAuthToken, clearAuthToken, getAuthToken, ApiError } from '../api/client';
+import { setAuthToken, clearAuthToken, getAuthToken, ApiError, onSessionExpired } from '../api/client';
 
 interface AuthContextType {
   user: User | null;
@@ -15,6 +15,9 @@ interface AuthContextType {
   logout: () => Promise<void>;
   /** Resolves to 'server' when the backend saved it, 'device' when only this phone kept the new name. */
   updateProfile: (changes: { full_name?: string; email?: string }) => Promise<'server' | 'device'>;
+  /** True after the server rejected a saved login; the sign-in screen shows a notice once. */
+  sessionExpired: boolean;
+  clearSessionNotice: () => void;
 }
 
 const USER_STORAGE_KEY = '@nusajalur_cached_user';
@@ -44,10 +47,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   useEffect(() => {
     loadCachedSession();
   }, []);
+
 
   const loadCachedSession = async () => {
     try {
@@ -71,6 +76,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(u));
     setToken(res.access_token);
     setUser(u);
+    setSessionExpired(false);
   };
 
   const loginDemo = async () => {
@@ -117,6 +123,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
   };
 
+  // The API client reports an expired or revoked token; drop the session and return to sign-in.
+  useEffect(() => {
+    onSessionExpired(() => {
+      setSessionExpired(true);
+      logout();
+    });
+    return () => onSessionExpired(null);
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -129,6 +144,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         register,
         logout,
         updateProfile,
+        sessionExpired,
+        clearSessionNotice: () => setSessionExpired(false),
       }}
     >
       {children}

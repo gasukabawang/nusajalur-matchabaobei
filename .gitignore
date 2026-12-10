@@ -80,3 +80,8 @@ docker-data/
 
 # OS
 .DS_Store
+
+# Test & tugas (lokal saja)
+coverage/
+mobile/coverage/
+*.xlsx

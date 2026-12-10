@@ -25,7 +25,7 @@ import { remoteImage } from '../utils/image';
 type Mode = 'login' | 'register';
 
 export const AuthScreen: React.FC<{ route?: any; navigation?: any }> = ({ route, navigation }) => {
-  const { login, loginDemo, loginDemoCurator, register } = useAuth();
+  const { login, loginDemo, loginDemoCurator, register, sessionExpired, clearSessionNotice } = useAuth();
   const { t, language, setLanguage } = useLanguage();
   const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<Mode>(route?.params?.mode === 'register' ? 'register' : 'login');
@@ -35,13 +35,18 @@ export const AuthScreen: React.FC<{ route?: any; navigation?: any }> = ({ route,
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState<'form' | 'demo' | 'demoCurator' | null>(null);
   const [asCurator, setAsCurator] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => (sessionExpired ? t.errors.SESSION_EXPIRED : null));
   const [serverUrl, setServerUrl] = useState('');
   const [serverOpen, setServerOpen] = useState(false);
 
   useEffect(() => {
     getActiveApiUrl().then(setServerUrl);
   }, []);
+
+  // Arrived here because the saved login expired: say so once.
+  useEffect(() => {
+    if (sessionExpired) clearSessionNotice();
+  }, [sessionExpired, clearSessionNotice]);
 
   const isLogin = mode === 'login';
 

@@ -1,0 +1,236 @@
+# Bukti Pemanggilan API — NusaJalur
+
+Rekaman pemanggilan ke server produksi `https://matchabaobei.stei.fun/api/v1` dan ke server kelompok partner, diambil pada **2026-12-10 08:38:53 WIB**.
+Respons dipotong agar ringkas; field `source` menunjukkan asal data partner: `live` (baru diambil), `cache` (diambil dari partner dalam masa TTL), atau `fallback` (partner tidak dapat dihubungi).
+
+| Bagian | Yang dibuktikan |
+|---|---|
+| 1–4 | NusaJalur memakai data **Open-Meteo, Kel 1, Kel 2, Kel 3** dalam fitur (harga, tempat sekitar, event, kesehatan) |
+| 5 | Status langsung server partner saat rekaman: Kel 1 & Kel 3 aktif, **Kel 2 offline** |
+| 4 & 5 | Saat Kel 2 offline, NusaJalur tetap menjawab `200` dengan `source: fallback` (tidak crash) |
+| 6–9 | Autentikasi: API key B2B valid/tidak ada/salah, dan JWT tidak valid |
+| 10 | Rate limit gateway mengembalikan `429` berformat JSON |
+
+## 1. Harga dinamis (Open-Meteo + Kel 3)
+
+`2026-12-10 08:38:59 WIB | GET /api/v1/trails/trail-braga-heritage/pricing?visit_time=07:00 -> HTTP 200 (2.81s)`
+
+```json
+{
+ "final_price_idr": 36000,
+ "pricing_rule": "Off-peak morning (05:00 - 08:30) discount 20%",
+ "rain_risk": {
+  "probability": 93,
+  "level": "high",
+  "source": "cache"
+ },
+ "event_demand": {
+  "event_id": "evt_demo05",
+  "event_name": "Pasar Kuliner Sunda Cihapit",
+  "expected_attendance": 1500,
+  "multiplier": 1.1,
+  "source": "cache"
+ },
+ "hazard_active": false,
+ "reschedule_free": true
+}
+```
+
+## 2. Tempat sekitar (Kel 1)
+
+`2026-12-10 08:39:00 WIB | GET /api/v1/trails/trail-braga-heritage/nearby-places -> HTTP 200 (1.13s)`
+
+```json
+{
+ "source": "cache",
+ "jumlah": 6,
+ "contoh": [
+  {
+   "name": "Museum Mandala Wangsit Siliwangi",
+   "category": "museum",
+   "distance_m": 272.0,
+   "opens": "08:00",
+   "closes": "14:30"
+  },
+  {
+   "name": "Gedung Indonesia Menggugat",
+   "category": "sejarah",
+   "distance_m": 454.0,
+   "opens": "08:00",
+   "closes": "16:00"
+  },
+  {
+   "name": "Taman Balai Kota Bandung",
+   "category": "taman",
+   "distance_m": 590.0,
+   "opens": "00:00",
+   "closes": "23:59"
+  },
+  {
+   "name": "Masjid Raya Bandung",
+   "category": "religi",
+   "distance_m": 601.0,
+   "opens": "05:00",
+   "closes": "22:00"
+  }
+ ]
+}
+```
+
+## 3. Event & cerita budaya (Kel 3)
+
+`2026-12-10 08:39:02 WIB | GET /api/v1/trails/trail-braga-heritage/cultural-context -> HTTP 200 (1.73s)`
+
+```json
+{
+ "source": "cache",
+ "jumlah_event": 5,
+ "contoh_event": [
+  {
+   "name": "Pasar Kuliner Sunda Cihapit",
+   "start_date": "2026-12-09",
+   "location_name": "Pasar Cihapit",
+   "expected_attendance": 1500
+  },
+  {
+   "name": "Braga Malam Budaya",
+   "start_date": "2026-12-12",
+   "location_name": "Jalan Braga",
+   "expected_attendance": 8000
+  },
+  {
+   "name": "Gelar Tari Jaipongan",
+   "start_date": "2026-12-17",
+   "location_name": "Gedung Kesenian Rumentang Siang",
+   "expected_attendance": 350
+  }
+ ],
+ "jumlah_cerita": 5
+}
+```
+
+## 4. Kesehatan & bahaya (Kel 2)
+
+`2026-12-10 08:39:05 WIB | GET /api/v1/trails/trail-braga-heritage/health-support -> HTTP 200 (2.81s)`
+
+```json
+{
+ "trail_id": "trail-braga-heritage",
+ "district_code": null,
+ "pharmacies": [],
+ "hazard_alerts": [],
+ "hazard_label": "data bahaya tidak tersedia",
+ "source": "fallback",
+ "stale": false
+}
+```
+
+## 5. Status langsung server partner
+
+`2026-12-10 08:39:07 WIB | Kel 1 /api/places -> HTTP 200 (1.98s)`
+
+```text
+2026-12-10 08:39:07 WIB | Kel 2 /api/faskes -> HTTP 530 (0.5s) error code: 1033
+2026-12-10 08:39:08 WIB | Kel 3 /api/events -> HTTP 200 (0.65s)
+```
+
+## 6. B2B dengan API key valid
+
+`2026-12-10 08:39:10 WIB | GET /api/v1/public/measured-trails?min_kcal=150&max_kcal=260 -> HTTP 200 (1.57s)`
+
+```json
+{
+ "total_trails": 9,
+ "filter_min_kcal": 150,
+ "filter_max_kcal": 260,
+ "trails": [
+  {
+   "trail_id": "trail-pusdai-cihaurgeulis",
+   "title": "Monumen Perjuangan, Pusdai & Kuliner Cihaurgeulis",
+   "theme": "sejarah",
+   "description": "Dari monumen perjuangan rakyat Jawa Barat dan masjid Pusdai, menuju pusat kuliner malam Cihaurgeulis dan Lapangan Supratman.",
+   "city": "Bandung",
+   "district_code": null,
+   "distance_km": 3.0,
+   "est_duration_min": 65,
+   "est_steps": 4000,
+   "est_kcal": 200,
+   "difficulty": "Sedang",
+   "waypoints_count": 4,
+   "target_health_metric": "Walking fitness, calorie burn, and cultural discovery"
+  },
+  {
+   "trail_id": "trail-setiabudi-isola",
+   "title": "Art Deco di Bukit: Villa Isola & Bumi Sangkuriang",
+   "theme": "arsitektur",
+   "description": "Menyusuri Bandung utara yang sejuk, dari Villa Isola karya Wolff Schoemaker hingga taman villa Bumi Sangkuriang.",
+   "city": "Bandung",
+   "district_code": null,
+   "distance_km": 2.6,
+   "est_duration_min": 55,
+   "est_steps": 3450,
+   "est_kcal": 170,
+   "difficulty": "Sedang",
+   "waypoints_count": 3,
+   "target_health_metric": "Walking fitness, calorie burn, and cultural discovery"
+  },
+  {
+   "trail_id": "trail-taman-saparua",
+   "title": "Hijau Kota: Taman Lalu Lintas hingga Saparua",
+   "theme": "alam",
+   "description": "Rangkaian taman kota yang teduh, dari taman edukasi lalu lintas
+```
+
+## 7. B2B tanpa API key
+
+`2026-12-10 08:39:12 WIB | GET /api/v1/public/measured-trails -> HTTP 403 (2.56s)`
+
+```json
+{
+ "error": {
+  "code": "MISSING_API_KEY",
+  "message": "Header 'X-API-Key' diperlukan untuk mengakses endpoint publik B2B ini."
+ }
+}
+```
+
+## 8. B2B dengan API key salah
+
+`2026-12-10 08:39:13 WIB | GET /api/v1/public/measured-trails -> HTTP 403 (0.62s)`
+
+```json
+{
+ "error": {
+  "code": "INVALID_API_KEY",
+  "message": "X-API-Key tidak valid atau tidak memiliki izin akses."
+ }
+}
+```
+
+## 9. Endpoint JWT dengan token tidak valid
+
+`2026-12-10 08:39:14 WIB | GET /api/v1/users/me -> HTTP 401 (1.3s)`
+
+```json
+{
+ "error": {
+  "code": "INVALID_TOKEN",
+  "message": "Token JWT tidak valid atau telah kedaluwarsa."
+ }
+}
+```
+
+## 10. Rate limit gateway (40 request paralel)
+
+`2026-12-10 08:40:28 WIB | GET /api/v1/trails?theme=heritage x40`
+
+```text
+rekap kode: {401: 17, 429: 23}
+contoh respons 429: {"error":{"code":"RATE_LIMIT_EXCEEDED","message":"Batas permintaan terlampaui (maksimum 60 req/menit). Silakan coba beberapa saat lagi."}}
+```
+
+## Catatan pengambilan data
+
+- Semua request ke NusaJalur memakai akun demo `demo@nusajalur.id` (JWT) atau API key uji `nj_live_matchabaobei_tst2026_secret_key`.
+- Log server mencatat setiap panggilan ke partner beserta status dan latensinya, mis. `Partner GET https://coffee.stei.fun/api/faskes failed (...)`; lihat dengan `docker compose logs core-service | grep Partner` di STB.
+- Bagian 10 mengirim 40 request paralel tanpa token: 17 lolos rate limit (lalu ditolak `401` karena tanpa token), 23 ditolak gateway dengan `429`.

@@ -246,6 +246,8 @@ const id = {
   // Server errors, keyed by the backend's error code, so they follow the app language.
   errors: {
     NETWORK_ERROR: 'Tidak bisa terhubung ke server. Periksa koneksi internetmu.',
+    TIMEOUT: 'Server terlalu lama merespons. Coba lagi sebentar lagi.',
+    SESSION_EXPIRED: 'Sesi kamu sudah berakhir. Silakan masuk lagi.',
     CHECKIN_OUT_OF_RANGE: 'Kamu masih {d} dari {stop}. Mendekatlah sampai {r} m untuk tandai hadir.',
     CHECKIN_OUT_OF_RANGE_SHORT: 'Kamu masih terlalu jauh dari pos ini. Mendekatlah lalu coba lagi.',
     INVALID_WAYPOINT: 'Pos ini bukan bagian dari rute tiketmu.',
@@ -693,6 +695,8 @@ const en: TranslationKeys = {
 
   errors: {
     NETWORK_ERROR: "Couldn't reach the server. Check your internet connection.",
+    TIMEOUT: 'The server took too long to respond. Please try again shortly.',
+    SESSION_EXPIRED: 'Your session has ended. Please sign in again.',
     CHECKIN_OUT_OF_RANGE: "You're still {d} from {stop}. Get within {r} m to check in.",
     CHECKIN_OUT_OF_RANGE_SHORT: "You're still too far from this stop. Move closer and try again.",
     INVALID_WAYPOINT: 'This stop is not part of your ticket.',
