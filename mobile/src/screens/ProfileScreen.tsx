@@ -146,11 +146,11 @@ const SmallStat = ({
     <View style={[styles.smallIcon, { backgroundColor: tint }]}>
       <Ionicons name={icon} size={18} color={color} />
     </View>
-    <View>
-      <Text style={styles.smallVal}>{value}</Text>
-      <Text style={styles.smallLabel}>{label}</Text>
+    <View style={styles.smallText}>
+      <Text style={styles.smallVal} numberOfLines={1}>{value}</Text>
+      <Text style={styles.smallLabel} numberOfLines={1}>{label}</Text>
     </View>
-    <Ionicons name="chevron-forward" size={16} color={Colors.muted} style={{ marginLeft: 'auto' }} />
+    <Ionicons name="chevron-forward" size={16} color={Colors.muted} />
   </TouchableOpacity>
 );
 
@@ -210,13 +210,14 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
     padding: 14,
     borderRadius: 18,
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
   },
+  smallText: { flex: 1, minWidth: 0 },
   smallIcon: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
   smallVal: { fontSize: 18, fontWeight: '800', color: Colors.ink },
   smallLabel: { fontSize: 12, color: Colors.muted },
