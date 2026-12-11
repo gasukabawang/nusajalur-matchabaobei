@@ -12,7 +12,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app/ ./app/
 
-RUN addgroup --system appgroup && adduser --system --group appuser \n    && mkdir -p /app/data && chown -R appuser:appgroup /app
+RUN addgroup --system appgroup && adduser --system --group appuser \
+    && mkdir -p /app/data && chown -R appuser:appgroup /app
 USER appuser
 
 EXPOSE 8100
