@@ -30,6 +30,21 @@ from app.domain.schemas.pricing import EventDemandInfo, RainRiskInfo
 logger = logging.getLogger("nusajalur.integrations.remote")
 
 TTL_FORWARD = 120  # seconds the STB reuses an answer before asking CT 101 again
+CONNECT_TIMEOUT = 4.0  # opening a connection over Tailscale; retried once (nothing was sent yet)
+
+# One shared client keeps connections to CT 101 open (keep-alive), so most requests skip the
+# slow part over Tailscale: setting up a new TCP connection. httpx.Client is thread-safe.
+_client: Optional[httpx.Client] = None
+
+
+def _http() -> httpx.Client:
+    global _client
+    if _client is None:
+        _client = httpx.Client(
+            timeout=httpx.Timeout(settings.INTEGRATION_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT),
+            limits=httpx.Limits(max_keepalive_connections=4, keepalive_expiry=60),
+        )
+    return _client
 
 
 def _source(status: Optional[str]) -> Tuple[str, bool]:
@@ -77,10 +92,15 @@ class RemoteIntegrationService(IntegrationService):
             return cached
 
         url = f"{(settings.INTEGRATION_URL or '').rstrip('/')}{path}"
+        headers = {"X-Internal-Key": settings.INTEGRATION_INTERNAL_KEY or ""}
         start = time.time()
         try:
-            with httpx.Client(timeout=settings.INTEGRATION_TIMEOUT_SECONDS) as client:
-                resp = client.get(url, params=params, headers={"X-Internal-Key": settings.INTEGRATION_INTERNAL_KEY or ""})
+            try:
+                resp = _http().get(url, params=params, headers=headers)
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                # The connection was never opened, so retrying cannot duplicate anything.
+                logger.info("Integration GET %s connect failed, retrying once", path)
+                resp = _http().get(url, params=params, headers=headers)
             latency = int((time.time() - start) * 1000)
             logger.info("Integration GET %s status=%s latency=%dms", path, resp.status_code, latency)
             if resp.status_code == 200:
