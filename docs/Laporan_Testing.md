@@ -235,7 +235,7 @@ Rute `trail-braga-heritage`; Kel 1, Kel 3, dan Open-Meteo diarahkan ke alamat ya
 
 ## 8. Catatan & risiko yang tersisa
 
-- **Kel 2 (`coffee.stei.fun`)** sempat offline (Cloudflare 1033) lalu aktif kembali dan menjawab `401` tanpa key. Apotek & stok baru `live` setelah `KEL2_API_KEY` dari Kel 2 diisi di `.env` CT 101.
+- **Kel 2 (`coffee.stei.fun`)** sempat offline (Cloudflare 1033) lalu aktif kembali dan menjawab `401` tanpa key. Apotek & stok baru `live` setelah `KEL2_API_KEY` dari Kel 2 diisi di `.env` CT 101. Key sudah diterima dari Kel 2 (11 Des 2026), tetapi saat dicek pada 11 Des 2026 semua endpoint Kel 2 kembali membalas `530` (Cloudflare 1033), sehingga key belum bisa diverifikasi.
 - Endpoint Kel 1 `/api/places` kadang merespons 2–5 detik. Timeout integration-service 5 detik + retry 1×, hasil di-cache 6 jam, dan aplikasi punya jalur cadangan langsung ke Kel 1.
 - Integration-service belum diuji dari STB lewat Tailscale (menunggu deploy di CT 101). Setelah deploy, ulangi R02–R06 dan catat hasil `GET /health` & `GET /log` dari CT 101.
 - Lint masih melaporkan peringatan lama dari aturan React Compiler (`set-state-in-effect`); tidak memengaruhi fungsi dan tidak ada temuan baru dari perubahan terakhir.
