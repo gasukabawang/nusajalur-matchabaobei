@@ -4,6 +4,7 @@ A place is listed when it is within 2.5 km of any stop but not one of the stops 
 ordered by distance from the last stop. When rain is likely on the visit date (>= 70%),
 indoor places are moved to the top so visitors have somewhere dry to go next.
 """
+import asyncio
 from datetime import datetime
 from typing import List, Optional, Tuple
 
@@ -66,14 +67,15 @@ async def nearby_places(stops: List[Tuple[float, float]], visit_date: Optional[s
         day = today_wib()
     day_key = DAY_KEYS[day.weekday()]
 
-    catalogue = await _catalogue()
+    # Kel 1 and the forecast are independent: fetch both at once so a slow partner costs one
+    # timeout, not two in a row (the core on the STB waits at most INTEGRATION_TIMEOUT_SECONDS).
+    catalogue, weather = await asyncio.gather(_catalogue(), rain_risk(stops[0][0], stops[0][1], day.isoformat()))
     if catalogue.data is None:
         return Result(catalogue.status, [], catalogue.cached_at, catalogue.error, {"rainPriority": False})
 
     items = [n for n in (_normalize(p, stops, day_key) for p in catalogue.data) if n]
     items.sort(key=lambda i: i["distance_m"])
 
-    weather = await rain_risk(stops[0][0], stops[0][1], day.isoformat())
     rainy = bool(weather.data) and weather.data["probability"] >= 70
     if rainy:
         items.sort(key=lambda i: (i["outdoor"], i["distance_m"]))  # indoor (False) first
