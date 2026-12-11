@@ -117,6 +117,11 @@ Kode integrasi lama di core TIDAK dihapus; pilihannya lewat flag INTEGRATION_MOD
   INTEGRATION_URL="http://100.x.y.z:8100"          # atau URL trycloudflare
   INTEGRATION_INTERNAL_KEY="<sama dengan INTERNAL_KEY di CT 101>"
 
+Sekali saja di STB, sebelum mode remote: perbaiki MTU Docker <-> Tailscale (1500 vs 1280).
+Tanpa ini, jawaban besar dari CT 101 (mis. /v1/places) tidak sampai ke container (ReadTimeout),
+padahal /health dan curl dari host STB berhasil:
+  sudo bash ~/nusajalur-matchabaobei/integration-service/scripts/stb_mss_clamp.sh
+
 Cara cepat (mengisi .env, membuat ulang core-service saja, lalu cek /health dari container):
   bash ~/nusajalur-matchabaobei/integration-service/scripts/stb_set_integration_url.sh http://100.x.y.z:8100
 

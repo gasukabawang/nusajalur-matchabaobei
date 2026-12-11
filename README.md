@@ -823,6 +823,7 @@ Panduan lengkap: [`integration-service/README.txt`](integration-service/README.t
 2. **Di STB:** pasang Tailscale ke tailnet yang sama, lalu isi `INTEGRATION_INTERNAL_KEY` di `backend/.env` dan jalankan:
    ```bash
    sudo bash integration-service/scripts/setup_tailscale.sh nusajalur-stb
+   sudo bash integration-service/scripts/stb_mss_clamp.sh      # sekali: MTU Docker 1500 vs Tailscale 1280
    bash integration-service/scripts/stb_set_integration_url.sh http://<IP Tailscale CT 101>:8100
    ```
    Skrip mengubah `INTEGRATION_MODE=remote`, membuat ulang **core-service saja**, dan mengecek `/health` dari dalam container. Setelah teruji, kosongkan `KEL*_API_KEY` di `.env` STB.
