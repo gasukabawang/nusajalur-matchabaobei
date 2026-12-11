@@ -10,6 +10,7 @@ Respons dipotong agar ringkas; field `source` menunjukkan asal data partner: `li
 | 4 & 5 | Saat Kel 2 offline, NusaJalur tetap menjawab `200` dengan `source: fallback` (tidak crash) |
 | 6–9 | Autentikasi: API key B2B valid/tidak ada/salah, dan JWT tidak valid |
 | 10 | Rate limit gateway mengembalikan `429` berformat JSON |
+| 11 | **Integration-service berjalan di Proxmox CT 101 (di luar STB)**: `/health`, `/log`, dan `docker stats` diambil langsung di CT 101 setelah STB dipindah ke mode `remote` |
 
 ## 1. Harga dinamis (Open-Meteo + Kel 3)
 
@@ -228,6 +229,65 @@ Respons dipotong agar ringkas; field `source` menunjukkan asal data partner: `li
 rekap kode: {401: 17, 429: 23}
 contoh respons 429: {"error":{"code":"RATE_LIMIT_EXCEEDED","message":"Batas permintaan terlampaui (maksimum 60 req/menit). Silakan coba beberapa saat lagi."}}
 ```
+
+## 11. Integration-service di Proxmox CT 101 (di luar STB)
+
+Diambil di console CT 101 (LXC `backupsherry`) pada **2026-12-11 18:02:17 WIB**, setelah core-service di STB dipindah ke `INTEGRATION_MODE=remote` dan terhubung ke CT 101 lewat Tailscale. Sebelumnya empat request dikirim ke API produksi (`health-support`, `cultural-context`, `nearby-places`, `pricing`) pukul 17:36 WIB; panggilan partner yang tercatat di `/log` pada jam itu berasal dari request tersebut (STB → CT 101 → partner).
+
+### 11.1 `GET /health`
+
+```json
+{
+ "status": "ok",
+ "service": "NusaJalur Integration Service",
+ "version": "1.0.0",
+ "uptime_s": 3092,
+ "internal_key_configured": true,
+ "partner_keys_configured": {"kel1": true, "kel2": true, "kel3": false},
+ "last_call": {
+  "kel2": {"at": "2026-12-11T10:36:21+00:00", "status": 530, "outcome": "error"},
+  "kel3": {"at": "2026-12-11T10:36:21+00:00", "status": 530, "outcome": "error"},
+  "open-meteo": {"at": "2026-12-11T10:36:20+00:00", "status": 200, "outcome": "ok"}
+ },
+ "time": "2026-12-11T11:02:17+00:00"
+}
+```
+
+- `kel2: true`: `KEL2_API_KEY` dari Kel 2 sudah terpasang, hanya di `.env` CT 101. `kel3: false` karena endpoint Kel 3 yang dipakai bersifat publik.
+- Kel 1 tidak muncul di `last_call` sejak container start karena data tempat masih dilayani dari cache disk (TTL 6 jam).
+
+### 11.2 `GET /log?limit=12` (header `X-Internal-Key`)
+
+Waktu dalam UTC (10:36 UTC = 17:36 WIB). Field `params` dihilangkan agar ringkas.
+
+```text
+10:36:21  kel2        GET coffee.stei.fun/api/public/hazard-alerts   530   39 ms  attempt 2  error
+10:36:21  kel3        GET ciciclaypot.stei.fun/api/events            530   25 ms  attempt 2  error
+10:36:20  kel2        GET coffee.stei.fun/api/public/hazard-alerts   530   41 ms  attempt 1  retry
+10:36:20  kel3        GET ciciclaypot.stei.fun/api/events            530   26 ms  attempt 1  retry
+10:36:20  open-meteo  GET api.open-meteo.com/v1/forecast             200  685 ms  attempt 1  ok
+10:36:18  kel3        GET ciciclaypot.stei.fun/api/stories/nearby    530   36 ms  attempt 2  error
+10:36:18  kel3        GET ciciclaypot.stei.fun/api/events            530   37 ms  attempt 2  error
+10:36:18  kel3        GET ciciclaypot.stei.fun/api/stories/nearby    530  101 ms  attempt 1  retry
+10:36:18  kel3        GET ciciclaypot.stei.fun/api/events            530  101 ms  attempt 1  retry
+10:36:17  kel2        GET coffee.stei.fun/api/public/faskes          530   35 ms  attempt 2  error
+10:36:17  kel2        GET coffee.stei.fun/api/public/hazard-alerts   530   38 ms  attempt 2  error
+10:36:16  kel2        GET coffee.stei.fun/api/public/faskes          530  140 ms  attempt 1  retry
+```
+
+Saat rekaman, server Kel 2 dan Kel 3 sedang offline (Cloudflare `530`, error 1033; dicek juga langsung dari luar pada hari yang sama). Log menunjukkan ketahanan integration-service: setiap kegagalan `5xx` diulang tepat satu kali (`attempt 2`), lalu dicatat sebagai `error`, dan API produksi tetap menjawab `200` dengan `source: "fallback"` (tidak crash).
+
+### 11.3 `docker stats --no-stream` dan `docker compose ps`
+
+```text
+NAME                               CPU %   MEM USAGE / LIMIT    MEM %    NET I/O           BLOCK I/O        PIDS
+matchabaobei-integration-service   0.11%   52.84MiB / 128MiB    41.28%   76.5kB / 73.8kB   88.2MB / 81.9kB  6
+
+NAME                               IMAGE                                 STATUS                  PORTS
+matchabaobei-integration-service   nusajalur-integration:matchabaobei   Up 51 minutes (healthy)  0.0.0.0:8100->8100/tcp
+```
+
+Container berjalan dengan batas `mem_limit 128m` dan `cpus 0.5`, `restart: unless-stopped`, port 8100, terjangkau STB lewat IP Tailscale CT 101 (`100.x.y.z`).
 
 ## Catatan pengambilan data
 

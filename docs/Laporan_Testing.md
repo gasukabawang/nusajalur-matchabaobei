@@ -235,7 +235,7 @@ Rute `trail-braga-heritage`; Kel 1, Kel 3, dan Open-Meteo diarahkan ke alamat ya
 
 ## 8. Catatan & risiko yang tersisa
 
-- **Kel 2 (`coffee.stei.fun`)** sempat offline (Cloudflare 1033) lalu aktif kembali dan menjawab `401` tanpa key. Apotek & stok baru `live` setelah `KEL2_API_KEY` dari Kel 2 diisi di `.env` CT 101. Key sudah diterima dari Kel 2 (11 Des 2026), tetapi saat dicek pada 11 Des 2026 semua endpoint Kel 2 kembali membalas `530` (Cloudflare 1033), sehingga key belum bisa diverifikasi.
+- **Kel 2 (`coffee.stei.fun`)** sempat offline (Cloudflare 1033) lalu aktif kembali dan menjawab `401` tanpa key. Apotek & stok baru `live` setelah `KEL2_API_KEY` dari Kel 2 diisi di `.env` CT 101. Key sudah diterima dari Kel 2 dan terpasang di `.env` CT 101 (`/health`: `"kel2": true`, 11 Des 2026), tetapi pada hari yang sama semua endpoint Kel 2 dan Kel 3 membalas `530` (Cloudflare 1033), sehingga respons `live` dari Kel 2 dengan key belum bisa diverifikasi. Saat itu NusaJalur tetap menjawab `200` dengan `source: "fallback"` (lihat `docs/bukti-integrasi.md` §11).
 - Endpoint Kel 1 `/api/places` kadang merespons 2–5 detik. Timeout integration-service 5 detik + retry 1×, hasil di-cache 6 jam, dan aplikasi punya jalur cadangan langsung ke Kel 1.
-- Integration-service belum diuji dari STB lewat Tailscale (menunggu deploy di CT 101). Setelah deploy, ulangi R02–R06 dan catat hasil `GET /health` & `GET /log` dari CT 101.
+- Integration-service sudah berjalan di Proxmox CT 101 dan core di STB memakai mode `remote` lewat Tailscale (11 Des 2026). Request ke API produksi tercatat di `GET /log` CT 101 sebagai panggilan ke partner; container memakai 52,8 MiB dari batas 128 MiB. Bukti `/health`, `/log`, dan `docker stats`: `docs/bukti-integrasi.md` §11.
 - Lint masih melaporkan peringatan lama dari aturan React Compiler (`set-state-in-effect`); tidak memengaruhi fungsi dan tidak ada temuan baru dari perubahan terakhir.
