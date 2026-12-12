@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.png" alt="Logo NusaJalur" width="150"></p>
+
 # Bukti Pemanggilan API — NusaJalur
 
 Rekaman pemanggilan ke server produksi `https://matchabaobei.stei.fun/api/v1` dan ke server kelompok partner, diambil pada **2026-12-10 08:38:53 WIB**.

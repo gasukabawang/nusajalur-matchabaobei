@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/logo.png" alt="Logo NusaJalur" width="150"></p>
+
 # NusaJalur — Jelajahi Warisan Budaya Bandung Sambil Berjalan Kaki
 
 > **Microservice di STB & Aplikasi Mobile untuk Wisata Jalan Kaki Budaya-Kebugaran**

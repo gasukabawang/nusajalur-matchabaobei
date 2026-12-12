@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.png" alt="Logo NusaJalur" width="150"></p>
+
 # Laporan Pengujian — NusaJalur
 
 **Kelompok:** k01-matchabaobei · **Anggota:** Sherry Eunike (18224075, Peran A · Backend & Bisnis) · Salma Az Zahra (18224015, Peran B · Mobile Developer)

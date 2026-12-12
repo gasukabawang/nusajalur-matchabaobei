@@ -8,6 +8,7 @@ import {
   ScrollView,
   ActivityIndicator,
   ImageBackground,
+  Image,
 } from 'react-native';
 import { Text, TextInput } from '../components/Text';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -125,6 +126,7 @@ export const AuthScreen: React.FC<{ route?: any; navigation?: any }> = ({ route,
             </View>
           </View>
           <View style={styles.heroText}>
+            <Image source={require('../../assets/logo-mark.png')} style={styles.heroMark} resizeMode="contain" />
             <Text style={styles.brand}>NusaJalur</Text>
             <Text style={styles.tagline}>{t.auth.tagline}</Text>
           </View>
@@ -309,6 +311,7 @@ const styles = StyleSheet.create({
   topDivider: { width: 1, height: 12, backgroundColor: 'rgba(255,255,255,0.35)' },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#5FD3A3' },
   heroText: { paddingHorizontal: 24, paddingBottom: 48 },
+  heroMark: { width: 48, height: 69, marginBottom: 10 },
   brand: { fontSize: 34, fontWeight: '800', color: '#fff', letterSpacing: -0.8 },
   tagline: { fontSize: 15, lineHeight: 22, color: 'rgba(255,255,255,0.88)', marginTop: 6, maxWidth: 300 },
 

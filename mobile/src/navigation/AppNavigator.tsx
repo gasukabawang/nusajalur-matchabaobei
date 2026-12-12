@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   TouchableOpacity,
   StyleSheet,
+  Image,
 } from 'react-native';
 import { Text } from '../components/Text';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
@@ -102,7 +103,7 @@ export function AppNavigator() {
   if (isLoading) {
     return (
       <View style={styles.splash}>
-        <Text style={styles.splashBrand}>NusaJalur</Text>
+        <Image source={require('../../assets/logo-full.png')} style={styles.splashLogo} resizeMode="contain" accessibilityLabel="NusaJalur" />
         <ActivityIndicator color={Colors.teal} />
       </View>
     );
@@ -131,7 +132,7 @@ export function AppNavigator() {
 
 const styles = StyleSheet.create({
   splash: { flex: 1, backgroundColor: Colors.background, alignItems: 'center', justifyContent: 'center', gap: 16 },
-  splashBrand: { letterSpacing: -0.3, fontSize: 34, fontWeight: '700', color: Colors.primary },
+  splashLogo: { width: 180, height: 220 },
 
   tabBar: {
     flexDirection: 'row',

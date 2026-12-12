@@ -5,6 +5,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   ImageBackground,
+  Image,
   useWindowDimensions,
   NativeSyntheticEvent,
   NativeScrollEvent,
@@ -62,7 +63,10 @@ export const WelcomeScreen: React.FC<{ navigation: any }> = ({ navigation }) => 
 
       {/* Top bar */}
       <View style={[styles.top, { paddingTop: insets.top + 10 }]} pointerEvents="box-none">
-        <Text style={styles.brand}>NusaJalur</Text>
+        <View style={styles.brandRow}>
+          <Image source={require('../../assets/logo-mark.png')} style={styles.brandMark} resizeMode="contain" />
+          <Text style={styles.brand}>NusaJalur</Text>
+        </View>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <TouchableOpacity
             style={styles.topBtn}
@@ -122,6 +126,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 22,
   },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  brandMark: { width: 28, height: 40 },
   brand: { fontSize: 20, fontWeight: '800', color: '#fff', letterSpacing: -0.4 },
   topBtn: {
     height: 32,
