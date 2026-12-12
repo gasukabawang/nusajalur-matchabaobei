@@ -14,7 +14,7 @@
 | Uji end-to-end core → integration-service | Core mode `remote` + integration-service lokal ke API partner sungguhan | 6 skenario | **Sesuai harapan** (lihat §6.1) |
 | Uji partner mati & restart | Core mode `local`, API partner diarahkan ke alamat mati | 4 skenario | **Sesuai harapan** (lihat §6.2) |
 | Uji integrasi API produksi (termasuk API kelompok lain) | Request HTTP ke `https://matchabaobei.stei.fun` | 10 skenario | **Sesuai harapan** (lihat §5) |
-| Uji fungsional aplikasi | Uji manual di APK / Expo Go | 24 skenario | **18 dijalankan, 18 lulus**; 6 belum (lihat §4) |
+| Uji fungsional aplikasi | Uji manual di APK / Expo Go | 24 skenario | **24/24 lulus** (lihat §4) |
 | Typecheck & lint | `tsc --noEmit`, `expo lint` | — | Typecheck lulus; lint tanpa temuan baru |
 
 ## 2. Lingkungan
@@ -107,7 +107,7 @@ Native module yang tidak tersedia di Node (AsyncStorage, SecureStore, ikon) diga
 
 ## 4. Uji fungsional aplikasi
 
-Dijalankan di APK release (atau Expo Go) yang terhubung ke server produksi. Kolom **Hasil** diisi saat pengujian di perangkat (12 Des 2026, terhubung ke server produksi). Uji yang belum dijalankan masih bertanda ☐.
+Dijalankan di APK release (atau Expo Go) yang terhubung ke server produksi. Kolom **Hasil** diisi saat pengujian di perangkat (12 Des 2026, terhubung ke server produksi).
 
 | ID | Fitur | Langkah | Hasil yang diharapkan | Hasil |
 |---|---|---|---|---|
@@ -127,13 +127,13 @@ Dijalankan di APK release (atau Expo Go) yang terhubung ke server produksi. Kolo
 | F14 | Beli tiket | Pilih tanggal & jam, bayar | Tiket muncul di tab Tiket (Aktif) | ✅ Lulus |
 | F15 | Tanggal lampau | Pilih jam yang sudah lewat hari ini | Jam tidak bisa dipilih / ditolak dengan pesan | ✅ Lulus: tanggal hari ini nonaktif, muncul info "Semua jam hari ini sudah lewat" ([foto](screenshots/F15.jpg)) |
 | F16 | Kurator tidak membeli | Login kurator, buka detail rute | Mode pratinjau, tanpa tombol beli | ✅ Lulus: banner "Mode kurator · pratinjau", tanpa tombol beli |
-| F17 | Check-in di luar radius | Check-in dari lokasi jauh | Pesan jarak "Kamu masih … dari …" | ☐ |
-| F18 | Check-in valid | Check-in di pos (atau mode simulasi) | Cerita & voucher terbuka | ☐ |
-| F19 | Tiket kedaluwarsa | Buka tiket tanggal kemarin | Label Kedaluwarsa, tombol check-in disembunyikan | ☐ |
-| F20 | Kurator buat rute | Rute saya → Buat rute (3 pos) | Rute baru muncul di Jelajah | ☐ |
-| F21 | Kurator edit/nonaktif/hapus | Edit judul, nonaktifkan, hapus rute belum terjual | Berhasil; rute terjual tidak bisa dihapus | ☐ |
+| F17 | Check-in di luar radius | Check-in dari lokasi jauh | Pesan jarak "Kamu masih … dari …" | ✅ Lulus |
+| F18 | Check-in valid | Check-in di pos (atau mode simulasi) | Cerita & voucher terbuka | ✅ Lulus |
+| F19 | Tiket kedaluwarsa | Buka tiket tanggal kemarin | Label Kedaluwarsa, tombol check-in disembunyikan | ✅ Lulus |
+| F20 | Kurator buat rute | Rute saya → Buat rute (3 pos) | Rute baru muncul di Jelajah | ✅ Lulus |
+| F21 | Kurator edit/nonaktif/hapus | Edit judul, nonaktifkan, hapus rute belum terjual | Berhasil; rute terjual tidak bisa dihapus | ✅ Lulus |
 | F22 | Mode pesawat | Aktifkan mode pesawat, tarik untuk muat ulang | Pesan "Tidak bisa terhubung ke server", tidak crash | ✅ Lulus: "Rute gagal dimuat. Tidak bisa terhubung ke server" + tombol Coba lagi |
-| F23 | Ganti bahasa | Profil → Bahasa → English | Teks & pesan error dalam bahasa Inggris | ☐ |
+| F23 | Ganti bahasa | Profil → Bahasa → English | Teks & pesan error dalam bahasa Inggris | ✅ Lulus |
 | F24 | Layar kecil | Buka di HP layar kecil / font besar | Teks tidak terpotong, tombol mudah ditekan | ✅ Lulus |
 
 ## 5. Uji integrasi API (server produksi)
