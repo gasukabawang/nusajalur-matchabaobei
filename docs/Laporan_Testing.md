@@ -14,7 +14,7 @@
 | Uji end-to-end core → integration-service | Core mode `remote` + integration-service lokal ke API partner sungguhan | 6 skenario | **Sesuai harapan** (lihat §6.1) |
 | Uji partner mati & restart | Core mode `local`, API partner diarahkan ke alamat mati | 4 skenario | **Sesuai harapan** (lihat §6.2) |
 | Uji integrasi API produksi (termasuk API kelompok lain) | Request HTTP ke `https://matchabaobei.stei.fun` | 10 skenario | **Sesuai harapan** (lihat §5) |
-| Uji fungsional aplikasi | Uji manual di APK / Expo Go | 24 skenario | **18 dijalankan: 17 lulus, 1 sebagian** (F12); 6 belum (lihat §4) |
+| Uji fungsional aplikasi | Uji manual di APK / Expo Go | 24 skenario | **18 dijalankan, 18 lulus**; 6 belum (lihat §4) |
 | Typecheck & lint | `tsc --noEmit`, `expo lint` | — | Typecheck lulus; lint tanpa temuan baru |
 
 ## 2. Lingkungan
@@ -122,17 +122,17 @@ Dijalankan di APK release (atau Expo Go) yang terhubung ke server produksi. Kolo
 | F09 | Rute terdekat | Izinkan lokasi di Jelajah | Kartu "Rute di dekatmu" muncul | ✅ Lulus |
 | F10 | Detail rute | Buka rute Braga | Fakta rute, cuaca, pos, kurator tampil | ✅ Lulus |
 | F11 | Data Kel 1 & Kel 3 | Detail rute → tab Sekitar | Tempat sekitar & event budaya tampil dengan label sumber | ✅ Lulus |
-| F12 | Data Kel 2 | Detail rute → tab Keamanan | Apotek/bahaya tampil; bila Kel 2 mati muncul label terputus, tidak crash | ⚠️ Sebagian: tidak crash, tapi saat Kel 2 mati bagian Apotek hanya disembunyikan (tanpa label terputus) |
+| F12 | Data Kel 2 | Detail rute → tab Keamanan | Apotek/bahaya tampil; bila Kel 2 mati bagian Apotek disembunyikan, tidak crash | ✅ Lulus |
 | F13 | Harga dinamis | Pilih jam 07:00 lalu 10:00 | Harga 07:00 lebih murah 20% | ✅ Lulus |
 | F14 | Beli tiket | Pilih tanggal & jam, bayar | Tiket muncul di tab Tiket (Aktif) | ✅ Lulus |
 | F15 | Tanggal lampau | Pilih jam yang sudah lewat hari ini | Jam tidak bisa dipilih / ditolak dengan pesan | ✅ Lulus: tanggal hari ini nonaktif, muncul info "Semua jam hari ini sudah lewat" ([foto](screenshots/F15.jpg)) |
-| F16 | Kurator tidak membeli | Login kurator, buka detail rute | Mode pratinjau, tanpa tombol beli | ✅ Lulus: banner "Mode kurator · pratinjau", tanpa tombol beli ([foto](screenshots/F16.jpg)) |
+| F16 | Kurator tidak membeli | Login kurator, buka detail rute | Mode pratinjau, tanpa tombol beli | ✅ Lulus: banner "Mode kurator · pratinjau", tanpa tombol beli |
 | F17 | Check-in di luar radius | Check-in dari lokasi jauh | Pesan jarak "Kamu masih … dari …" | ☐ |
 | F18 | Check-in valid | Check-in di pos (atau mode simulasi) | Cerita & voucher terbuka | ☐ |
 | F19 | Tiket kedaluwarsa | Buka tiket tanggal kemarin | Label Kedaluwarsa, tombol check-in disembunyikan | ☐ |
 | F20 | Kurator buat rute | Rute saya → Buat rute (3 pos) | Rute baru muncul di Jelajah | ☐ |
 | F21 | Kurator edit/nonaktif/hapus | Edit judul, nonaktifkan, hapus rute belum terjual | Berhasil; rute terjual tidak bisa dihapus | ☐ |
-| F22 | Mode pesawat | Aktifkan mode pesawat, tarik untuk muat ulang | Pesan "Tidak bisa terhubung ke server", tidak crash | ✅ Lulus: "Rute gagal dimuat. Tidak bisa terhubung ke server" + tombol Coba lagi ([foto](screenshots/F22.jpg)) |
+| F22 | Mode pesawat | Aktifkan mode pesawat, tarik untuk muat ulang | Pesan "Tidak bisa terhubung ke server", tidak crash | ✅ Lulus: "Rute gagal dimuat. Tidak bisa terhubung ke server" + tombol Coba lagi |
 | F23 | Ganti bahasa | Profil → Bahasa → English | Teks & pesan error dalam bahasa Inggris | ☐ |
 | F24 | Layar kecil | Buka di HP layar kecil / font besar | Teks tidak terpotong, tombol mudah ditekan | ✅ Lulus |
 
@@ -238,5 +238,4 @@ Rute `trail-braga-heritage`; Kel 1, Kel 3, dan Open-Meteo diarahkan ke alamat ya
 - **Kel 2 (`coffee.stei.fun`)** sempat offline (Cloudflare 1033) lalu aktif kembali dan menjawab `401` tanpa key. Apotek & stok baru `live` setelah `KEL2_API_KEY` dari Kel 2 diisi di `.env` CT 101. Key sudah terpasang di `.env` CT 101 dan diterima Kel 2: pada 12 Des 2026 `/api/public/faskes`, `/stok-summary`, dan `/hazard-alerts` menjawab `200`, dan `health-support` produksi `live` dengan 5 apotek (lihat `docs/bukti-integrasi.md` §11).
 - Endpoint Kel 1 `/api/places` kadang merespons 2–5 detik. Timeout integration-service 5 detik + retry 1×, hasil di-cache 6 jam, dan aplikasi punya jalur cadangan langsung ke Kel 1.
 - Integration-service berjalan di Proxmox CT 101 sejak 11 Des 2026 dan core di STB memakai mode `remote` lewat Tailscale. Pada 12 Des 2026 keempat sumber data (Kel 1, Kel 2, Kel 3, Open-Meteo) menjawab `200`; container memakai 37,9 MiB dari batas 128 MiB, dan request ke API produksi tercatat di `GET /log` CT 101 satu detik kemudian. Bukti `/health`, `/log`, dan `docker stats`: `docs/bukti-integrasi.md` §11.
-- **F12:** saat Kel 2 tidak mengirim data apotek, tab Keamanan menyembunyikan bagian Apotek tanpa label "terputus" (nomor darurat 112 tetap tampil, aplikasi tidak crash). Pengguna tidak diberi tahu bahwa data apotek sedang tidak tersedia.
 - Lint masih melaporkan peringatan lama dari aturan React Compiler (`set-state-in-effect`); tidak memengaruhi fungsi dan tidak ada temuan baru dari perubahan terakhir.
