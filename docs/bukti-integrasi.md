@@ -10,7 +10,7 @@ Respons dipotong agar ringkas; field `source` menunjukkan asal data partner: `li
 | 4 & 5 | Saat Kel 2 offline, NusaJalur tetap menjawab `200` dengan `source: fallback` (tidak crash) |
 | 6–9 | Autentikasi: API key B2B valid/tidak ada/salah, dan JWT tidak valid |
 | 10 | Rate limit gateway mengembalikan `429` berformat JSON |
-| 11 | **Integration-service berjalan di Proxmox CT 101 (di luar STB)**: `/health`, `/log`, dan `docker stats` diambil langsung di CT 101 setelah STB dipindah ke mode `remote` |
+| 11 | **Integration-service berjalan di Proxmox CT 101 (di luar STB)**: `/health`, `/log`, dan `docker stats` diambil langsung di CT 101 |
 
 ## 1. Harga dinamis (Open-Meteo + Kel 3)
 
@@ -232,7 +232,7 @@ contoh respons 429: {"error":{"code":"RATE_LIMIT_EXCEEDED","message":"Batas perm
 
 ## 11. Integration-service di Proxmox CT 101 (di luar STB)
 
-Diambil di console CT 101 (LXC `backupsherry`) pada **2026-12-11 18:02:17 WIB**, setelah core-service di STB dipindah ke `INTEGRATION_MODE=remote` dan terhubung ke CT 101 lewat Tailscale. Sebelumnya empat request dikirim ke API produksi (`health-support`, `cultural-context`, `nearby-places`, `pricing`) pukul 17:36 WIB; panggilan partner yang tercatat di `/log` pada jam itu berasal dari request tersebut (STB → CT 101 → partner).
+Diambil di console CT 101 (LXC `backupsherry`, folder `integration-service`) pada **2026-12-12 16:35–16:39 WIB**, saat ketiga partner aktif. Core-service di STB memakai `INTEGRATION_MODE=remote` dan menjangkau CT 101 lewat Tailscale; API key partner hanya ada di `.env` CT 101.
 
 ### 11.1 `GET /health`
 
@@ -241,53 +241,87 @@ Diambil di console CT 101 (LXC `backupsherry`) pada **2026-12-11 18:02:17 WIB**,
  "status": "ok",
  "service": "NusaJalur Integration Service",
  "version": "1.0.0",
- "uptime_s": 3092,
+ "uptime_s": 84285,
  "internal_key_configured": true,
  "partner_keys_configured": {"kel1": true, "kel2": true, "kel3": false},
  "last_call": {
-  "kel2": {"at": "2026-12-11T10:36:21+00:00", "status": 530, "outcome": "error"},
-  "kel3": {"at": "2026-12-11T10:36:21+00:00", "status": 530, "outcome": "error"},
-  "open-meteo": {"at": "2026-12-11T10:36:20+00:00", "status": 200, "outcome": "ok"}
+  "kel2": {"at": "2026-12-12T09:11:43+00:00", "status": 200, "outcome": "ok"},
+  "kel3": {"at": "2026-12-12T09:11:40+00:00", "status": 200, "outcome": "ok"},
+  "open-meteo": {"at": "2026-12-12T09:11:41+00:00", "status": 200, "outcome": "ok"},
+  "kel1": {"at": "2026-12-12T07:43:01+00:00", "status": 200, "outcome": "ok"}
  },
- "time": "2026-12-11T11:02:17+00:00"
+ "time": "2026-12-12T09:35:30+00:00"
 }
 ```
 
-- `kel2: true`: `KEL2_API_KEY` dari Kel 2 sudah terpasang, hanya di `.env` CT 101. `kel3: false` karena endpoint Kel 3 yang dipakai bersifat publik.
-- Kel 1 tidak muncul di `last_call` sejak container start karena data tempat masih dilayani dari cache disk (TTL 6 jam).
+- Panggilan terakhir ke **keempat sumber data (Kel 1, Kel 2, Kel 3, Open-Meteo) berstatus `200`**.
+- `kel2: true`: `KEL2_API_KEY` dari Kel 2 terpasang dan diterima (`/api/public/*` menjawab `200`). `kel3: false` karena endpoint Kel 3 yang dipakai bersifat publik.
+- `uptime_s` 84285 (±23,4 jam): layanan berjalan terus sejak deploy 11 Des 2026.
 
-### 11.2 `GET /log?limit=12` (header `X-Internal-Key`)
+### 11.2 `GET /log?limit=20` (header `X-Internal-Key`)
 
-Waktu dalam UTC (10:36 UTC = 17:36 WIB). Field `params` dihilangkan agar ringkas.
-
-```text
-10:36:21  kel2        GET coffee.stei.fun/api/public/hazard-alerts   530   39 ms  attempt 2  error
-10:36:21  kel3        GET ciciclaypot.stei.fun/api/events            530   25 ms  attempt 2  error
-10:36:20  kel2        GET coffee.stei.fun/api/public/hazard-alerts   530   41 ms  attempt 1  retry
-10:36:20  kel3        GET ciciclaypot.stei.fun/api/events            530   26 ms  attempt 1  retry
-10:36:20  open-meteo  GET api.open-meteo.com/v1/forecast             200  685 ms  attempt 1  ok
-10:36:18  kel3        GET ciciclaypot.stei.fun/api/stories/nearby    530   36 ms  attempt 2  error
-10:36:18  kel3        GET ciciclaypot.stei.fun/api/events            530   37 ms  attempt 2  error
-10:36:18  kel3        GET ciciclaypot.stei.fun/api/stories/nearby    530  101 ms  attempt 1  retry
-10:36:18  kel3        GET ciciclaypot.stei.fun/api/events            530  101 ms  attempt 1  retry
-10:36:17  kel2        GET coffee.stei.fun/api/public/faskes          530   35 ms  attempt 2  error
-10:36:17  kel2        GET coffee.stei.fun/api/public/hazard-alerts   530   38 ms  attempt 2  error
-10:36:16  kel2        GET coffee.stei.fun/api/public/faskes          530  140 ms  attempt 1  retry
-```
-
-Saat rekaman, server Kel 2 dan Kel 3 sedang offline (Cloudflare `530`, error 1033; dicek juga langsung dari luar pada hari yang sama). Log menunjukkan ketahanan integration-service: setiap kegagalan `5xx` diulang tepat satu kali (`attempt 2`), lalu dicatat sebagai `error`, dan API produksi tetap menjawab `200` dengan `source: "fallback"` (tidak crash).
-
-### 11.3 `docker stats --no-stream` dan `docker compose ps`
+Waktu dalam UTC (09:11 UTC = 16:11 WIB). Nilai `params` diringkas.
 
 ```text
-NAME                               CPU %   MEM USAGE / LIMIT    MEM %    NET I/O           BLOCK I/O        PIDS
-matchabaobei-integration-service   0.11%   52.84MiB / 128MiB    41.28%   76.5kB / 73.8kB   88.2MB / 81.9kB  6
-
-NAME                               IMAGE                                 STATUS                  PORTS
-matchabaobei-integration-service   nusajalur-integration:matchabaobei   Up 51 minutes (healthy)  0.0.0.0:8100->8100/tcp
+12-12 09:11:43  kel2        GET coffee.stei.fun/api/public/stok-summary                     200  114 ms  ok
+12-12 09:11:43  kel2        GET coffee.stei.fun/api/public/faskes?kategori=Apotek          200  123 ms  ok
+12-12 09:11:41  open-meteo  GET api.open-meteo.com/v1/forecast (2026-12-12)                200  684 ms  ok
+12-12 09:11:40  open-meteo  GET api.open-meteo.com/v1/forecast (2026-12-13)                200  719 ms  ok
+12-12 09:11:40  kel3        GET ciciclaypot.stei.fun/api/stories/nearby (radius 2 km)      200  219 ms  ok
+12-12 09:11:40  kel3        GET ciciclaypot.stei.fun/api/events (radius 2 km)              200  195 ms  ok
+12-12 09:11:40  kel3        GET ciciclaypot.stei.fun/api/events (from/to 2026-12-13)       200  382 ms  ok
+12-12 09:11:40  kel2        GET coffee.stei.fun/api/public/hazard-alerts                   200  201 ms  ok
+12-12 07:43:04  kel2        GET coffee.stei.fun/api/public/stok-summary                     200  121 ms  ok
+12-12 07:43:04  kel2        GET coffee.stei.fun/api/public/faskes?kategori=Apotek          200  231 ms  ok
+12-12 07:43:04  kel2        GET coffee.stei.fun/api/public/hazard-alerts                   200  201 ms  ok
+12-12 07:43:03  kel3        GET ciciclaypot.stei.fun/api/events (radius 2 km)              200  228 ms  ok
+12-12 07:43:03  kel3        GET ciciclaypot.stei.fun/api/stories/nearby (radius 2 km)      200  200 ms  ok
+12-12 07:43:02  open-meteo  GET api.open-meteo.com/v1/forecast (2026-12-12)                200  795 ms  ok
+12-12 07:43:01  kel1        GET bertigasamatitut.stei.fun/api/places?limit=100             200  305 ms  ok
+12-11 17:49:08  open-meteo  GET api.open-meteo.com/v1/forecast (2026-12-12)                200  688 ms  ok
+12-11 17:49:08  open-meteo  GET api.open-meteo.com/v1/forecast (2026-12-12)                200  767 ms  ok
+12-11 17:49:08  kel2        GET coffee.stei.fun/api/public/hazard-alerts                   530   35 ms  error (attempt 2)
+12-11 17:49:08  kel3        GET ciciclaypot.stei.fun/api/stories/nearby                    530   29 ms  error (attempt 2)
+12-11 17:49:08  kel2        GET coffee.stei.fun/api/public/faskes?kategori=Apotek          530   39 ms  error (attempt 2)
 ```
 
-Container berjalan dengan batas `mem_limit 128m` dan `cpus 0.5`, `restart: unless-stopped`, port 8100, terjangkau STB lewat IP Tailscale CT 101 (`100.x.y.z`).
+- **12 Des:** semua panggilan ke Kel 1, Kel 2, Kel 3, dan Open-Meteo `200` dalam 114–795 ms, termasuk endpoint Kel 2 yang memakai `X-API-Key`.
+- **11 Des malam:** Kel 2 dan Kel 3 offline (Cloudflare `530`). Kegagalan `5xx` diulang tepat satu kali (`attempt 2`) lalu dicatat `error`; saat itu API produksi tetap menjawab `200` dengan `source: "fallback"`.
+- Panggilan Kel 1 hanya sekali (07:43) karena katalog tempat di-cache 6 jam.
+
+### 11.3 Request produksi tercatat di CT 101 (STB → CT 101 → partner)
+
+Request dikirim dari luar ke API produksi `https://matchabaobei.stei.fun/api/v1` (akun demo) pada **2026-12-12 16:38:21 WIB (09:38:21 UTC)**:
+
+```text
+GET /trails/trail-braga-heritage/health-support    -> 200  source: live   pharmacies: 5, hazard_alerts: 0   (Kel 2)
+GET /trails/trail-braga-heritage/cultural-context  -> 200  source: live   events: 5, stories: 5             (Kel 3)
+GET /trails/trail-braga-heritage/nearby-places     -> 200  source: cache  places: 6                         (Kel 1, cache 6 jam)
+```
+
+Satu detik kemudian, `GET /log?limit=6` di CT 101 mencatat panggilan ke partner yang dipicu request tersebut:
+
+```text
+12-12 09:38:23  open-meteo  GET api.open-meteo.com/v1/forecast                 200  790 ms  ok
+12-12 09:38:22  kel3        GET ciciclaypot.stei.fun/api/events                200  184 ms  ok
+12-12 09:38:22  kel2        GET coffee.stei.fun/api/public/stok-summary         200  102 ms  ok
+12-12 09:38:22  kel2        GET coffee.stei.fun/api/public/hazard-alerts       200  244 ms  ok
+12-12 09:38:22  kel2        GET coffee.stei.fun/api/public/faskes              200  206 ms  ok
+12-12 09:11:43  kel2        GET coffee.stei.fun/api/public/stok-summary         200  114 ms  ok
+```
+
+Request pengguna masuk ke STB lewat Cloudflare Tunnel; core-service (mode `remote`) meneruskannya ke integration-service di CT 101 lewat Tailscale; CT 101 memanggil API Kel 2, Kel 3, dan Open-Meteo. STB sendiri tidak menyimpan API key partner.
+
+### 11.4 `docker stats --no-stream`
+
+Diambil 2026-12-12 ±16:38 WIB:
+
+```text
+CONTAINER ID   NAME                               CPU %   MEM USAGE / LIMIT    MEM %    NET I/O          BLOCK I/O        PIDS
+1d7c6e17ab80   matchabaobei-integration-service   0.10%   37.86MiB / 128MiB    29.57%   304kB / 209kB    90.6MB / 18.7MB  6
+```
+
+Container dibatasi `mem_limit 128m` dan `cpus 0.5`, `restart: unless-stopped`, port 8100, dan dijangkau STB lewat IP Tailscale CT 101 (`100.x.y.z`).
 
 ## Catatan pengambilan data
 

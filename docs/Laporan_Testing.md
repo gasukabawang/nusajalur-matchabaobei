@@ -14,7 +14,7 @@
 | Uji end-to-end core → integration-service | Core mode `remote` + integration-service lokal ke API partner sungguhan | 6 skenario | **Sesuai harapan** (lihat §6.1) |
 | Uji partner mati & restart | Core mode `local`, API partner diarahkan ke alamat mati | 4 skenario | **Sesuai harapan** (lihat §6.2) |
 | Uji integrasi API produksi (termasuk API kelompok lain) | Request HTTP ke `https://matchabaobei.stei.fun` | 10 skenario | **Sesuai harapan** (lihat §5) |
-| Uji fungsional aplikasi | Uji manual di APK / Expo Go | 24 skenario | Lihat §4 |
+| Uji fungsional aplikasi | Uji manual di APK / Expo Go | 24 skenario | **18 dijalankan: 17 lulus, 1 sebagian** (F12); 6 belum (lihat §4) |
 | Typecheck & lint | `tsc --noEmit`, `expo lint` | — | Typecheck lulus; lint tanpa temuan baru |
 
 ## 2. Lingkungan
@@ -107,34 +107,34 @@ Native module yang tidak tersedia di Node (AsyncStorage, SecureStore, ikon) diga
 
 ## 4. Uji fungsional aplikasi
 
-Dijalankan di APK release (atau Expo Go) yang terhubung ke server produksi. Kolom **Hasil** diisi saat pengujian di perangkat.
+Dijalankan di APK release (atau Expo Go) yang terhubung ke server produksi. Kolom **Hasil** diisi saat pengujian di perangkat (12 Des 2026, terhubung ke server produksi). Uji yang belum dijalankan masih bertanda ☐.
 
 | ID | Fitur | Langkah | Hasil yang diharapkan | Hasil |
 |---|---|---|---|---|
-| F01 | Daftar penjelajah | Daftar dengan nama, email baru, password ≥ 6 | Masuk ke tab Jelajah | ☐ |
-| F02 | Daftar kurator | Pilih "Kurator lokal" lalu daftar | Masuk ke tab Beranda kurator | ☐ |
-| F03 | Validasi form | Kirim form login kosong | Pesan "lengkapi kolom"; tidak ada request | ☐ |
-| F04 | Login salah | Email benar, password salah | Pesan "Email atau kata sandi salah" | ☐ |
-| F05 | Demo 1-klik | Tekan Demo pengguna / Demo kurator | Masuk dengan peran yang sesuai | ☐ |
-| F06 | Sesi tersimpan | Tutup lalu buka aplikasi | Tetap masuk tanpa login ulang | ☐ |
-| F07 | Logout | Profil → Keluar | Kembali ke layar awal; token terhapus | ☐ |
-| F08 | Cari & filter | Ketik kata kunci, pilih tema | Daftar rute tersaring; pesan bila kosong | ☐ |
-| F09 | Rute terdekat | Izinkan lokasi di Jelajah | Kartu "Rute di dekatmu" muncul | ☐ |
-| F10 | Detail rute | Buka rute Braga | Fakta rute, cuaca, pos, kurator tampil | ☐ |
-| F11 | Data Kel 1 & Kel 3 | Detail rute → tab Sekitar | Tempat sekitar & event budaya tampil dengan label sumber | ☐ |
-| F12 | Data Kel 2 | Detail rute → tab Keamanan | Apotek/bahaya tampil; bila Kel 2 mati muncul label terputus, tidak crash | ☐ |
-| F13 | Harga dinamis | Pilih jam 07:00 lalu 10:00 | Harga 07:00 lebih murah 20% | ☐ |
-| F14 | Beli tiket | Pilih tanggal & jam, bayar | Tiket muncul di tab Tiket (Aktif) | ☐ |
-| F15 | Tanggal lampau | Pilih jam yang sudah lewat hari ini | Jam tidak bisa dipilih / ditolak dengan pesan | ☐ |
-| F16 | Kurator tidak membeli | Login kurator, buka detail rute | Mode pratinjau, tanpa tombol beli | ☐ |
+| F01 | Daftar penjelajah | Daftar dengan nama, email baru, password ≥ 6 | Masuk ke tab Jelajah | ✅ Lulus |
+| F02 | Daftar kurator | Pilih "Kurator lokal" lalu daftar | Masuk ke tab Beranda kurator | ✅ Lulus |
+| F03 | Validasi form | Kirim form login kosong | Pesan "lengkapi kolom"; tidak ada request | ✅ Lulus |
+| F04 | Login salah | Email benar, password salah | Pesan "Email atau kata sandi salah" | ✅ Lulus |
+| F05 | Demo 1-klik | Tekan Demo pengguna / Demo kurator | Masuk dengan peran yang sesuai | ✅ Lulus |
+| F06 | Sesi tersimpan | Tutup lalu buka aplikasi | Tetap masuk tanpa login ulang | ✅ Lulus |
+| F07 | Logout | Profil → Keluar | Kembali ke layar awal; token terhapus | ✅ Lulus |
+| F08 | Cari & filter | Ketik kata kunci, pilih tema | Daftar rute tersaring; pesan bila kosong | ✅ Lulus |
+| F09 | Rute terdekat | Izinkan lokasi di Jelajah | Kartu "Rute di dekatmu" muncul | ✅ Lulus |
+| F10 | Detail rute | Buka rute Braga | Fakta rute, cuaca, pos, kurator tampil | ✅ Lulus |
+| F11 | Data Kel 1 & Kel 3 | Detail rute → tab Sekitar | Tempat sekitar & event budaya tampil dengan label sumber | ✅ Lulus |
+| F12 | Data Kel 2 | Detail rute → tab Keamanan | Apotek/bahaya tampil; bila Kel 2 mati muncul label terputus, tidak crash | ⚠️ Sebagian: tidak crash, tapi saat Kel 2 mati bagian Apotek hanya disembunyikan (tanpa label terputus) |
+| F13 | Harga dinamis | Pilih jam 07:00 lalu 10:00 | Harga 07:00 lebih murah 20% | ✅ Lulus |
+| F14 | Beli tiket | Pilih tanggal & jam, bayar | Tiket muncul di tab Tiket (Aktif) | ✅ Lulus |
+| F15 | Tanggal lampau | Pilih jam yang sudah lewat hari ini | Jam tidak bisa dipilih / ditolak dengan pesan | ✅ Lulus: tanggal hari ini nonaktif, muncul info "Semua jam hari ini sudah lewat" ([foto](screenshots/F15.jpg)) |
+| F16 | Kurator tidak membeli | Login kurator, buka detail rute | Mode pratinjau, tanpa tombol beli | ✅ Lulus: banner "Mode kurator · pratinjau", tanpa tombol beli ([foto](screenshots/F16.jpg)) |
 | F17 | Check-in di luar radius | Check-in dari lokasi jauh | Pesan jarak "Kamu masih … dari …" | ☐ |
 | F18 | Check-in valid | Check-in di pos (atau mode simulasi) | Cerita & voucher terbuka | ☐ |
 | F19 | Tiket kedaluwarsa | Buka tiket tanggal kemarin | Label Kedaluwarsa, tombol check-in disembunyikan | ☐ |
 | F20 | Kurator buat rute | Rute saya → Buat rute (3 pos) | Rute baru muncul di Jelajah | ☐ |
 | F21 | Kurator edit/nonaktif/hapus | Edit judul, nonaktifkan, hapus rute belum terjual | Berhasil; rute terjual tidak bisa dihapus | ☐ |
-| F22 | Mode pesawat | Aktifkan mode pesawat, tarik untuk muat ulang | Pesan "Tidak bisa terhubung ke server", tidak crash | ☐ |
+| F22 | Mode pesawat | Aktifkan mode pesawat, tarik untuk muat ulang | Pesan "Tidak bisa terhubung ke server", tidak crash | ✅ Lulus: "Rute gagal dimuat. Tidak bisa terhubung ke server" + tombol Coba lagi ([foto](screenshots/F22.jpg)) |
 | F23 | Ganti bahasa | Profil → Bahasa → English | Teks & pesan error dalam bahasa Inggris | ☐ |
-| F24 | Layar kecil | Buka di HP layar kecil / font besar | Teks tidak terpotong, tombol mudah ditekan | ☐ |
+| F24 | Layar kecil | Buka di HP layar kecil / font besar | Teks tidak terpotong, tombol mudah ditekan | ✅ Lulus |
 
 ## 5. Uji integrasi API (server produksi)
 
@@ -235,7 +235,8 @@ Rute `trail-braga-heritage`; Kel 1, Kel 3, dan Open-Meteo diarahkan ke alamat ya
 
 ## 8. Catatan & risiko yang tersisa
 
-- **Kel 2 (`coffee.stei.fun`)** sempat offline (Cloudflare 1033) lalu aktif kembali dan menjawab `401` tanpa key. Apotek & stok baru `live` setelah `KEL2_API_KEY` dari Kel 2 diisi di `.env` CT 101. Key sudah diterima dari Kel 2 dan terpasang di `.env` CT 101 (`/health`: `"kel2": true`, 11 Des 2026), tetapi pada hari yang sama semua endpoint Kel 2 dan Kel 3 membalas `530` (Cloudflare 1033), sehingga respons `live` dari Kel 2 dengan key belum bisa diverifikasi. Saat itu NusaJalur tetap menjawab `200` dengan `source: "fallback"` (lihat `docs/bukti-integrasi.md` §11).
+- **Kel 2 (`coffee.stei.fun`)** sempat offline (Cloudflare 1033) lalu aktif kembali dan menjawab `401` tanpa key. Apotek & stok baru `live` setelah `KEL2_API_KEY` dari Kel 2 diisi di `.env` CT 101. Key sudah terpasang di `.env` CT 101 dan diterima Kel 2: pada 12 Des 2026 `/api/public/faskes`, `/stok-summary`, dan `/hazard-alerts` menjawab `200`, dan `health-support` produksi `live` dengan 5 apotek (lihat `docs/bukti-integrasi.md` §11).
 - Endpoint Kel 1 `/api/places` kadang merespons 2–5 detik. Timeout integration-service 5 detik + retry 1×, hasil di-cache 6 jam, dan aplikasi punya jalur cadangan langsung ke Kel 1.
-- Integration-service sudah berjalan di Proxmox CT 101 dan core di STB memakai mode `remote` lewat Tailscale (11 Des 2026). Request ke API produksi tercatat di `GET /log` CT 101 sebagai panggilan ke partner; container memakai 52,8 MiB dari batas 128 MiB. Bukti `/health`, `/log`, dan `docker stats`: `docs/bukti-integrasi.md` §11.
+- Integration-service berjalan di Proxmox CT 101 sejak 11 Des 2026 dan core di STB memakai mode `remote` lewat Tailscale. Pada 12 Des 2026 keempat sumber data (Kel 1, Kel 2, Kel 3, Open-Meteo) menjawab `200`; container memakai 37,9 MiB dari batas 128 MiB, dan request ke API produksi tercatat di `GET /log` CT 101 satu detik kemudian. Bukti `/health`, `/log`, dan `docker stats`: `docs/bukti-integrasi.md` §11.
+- **F12:** saat Kel 2 tidak mengirim data apotek, tab Keamanan menyembunyikan bagian Apotek tanpa label "terputus" (nomor darurat 112 tetap tampil, aplikasi tidak crash). Pengguna tidak diberi tahu bahwa data apotek sedang tidak tersedia.
 - Lint masih melaporkan peringatan lama dari aturan React Compiler (`set-state-in-effect`); tidak memengaruhi fungsi dan tidak ada temuan baru dari perubahan terakhir.
