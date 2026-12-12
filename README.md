@@ -337,7 +337,6 @@ CT 101 tidak punya IP publik, sehingga STB menjangkaunya lewat **Tailscale** (ja
 | Aturan pemakaian | Radius 2,5 km dari rute; indoor didahulukan bila peluang hujan ≥ 70% | Apotek terdekat (maks. 5) + stok; bahaya dalam 5 km atau wilayah yang sama | Kehadiran > 2000 → harga ×1,2; ≥ 500 → ×1,1 (hanya bila peluang hujan < 70%) |
 | Frekuensi panggilan (cache) | Maks. 1×/6 jam | Apotek & stok 1×/10 mnt, bahaya 1×/5 mnt | Event 1×/jam, cerita 1×/24 jam |
 | Bila layanan tidak tersedia | Cache lama (`stale`) atau daftar kosong | "Data tidak tersedia"; pembelian tetap jalan | Multiplier 1,0; daftar event kosong |
-| Status di README partner | Belum mencantumkan NusaJalur (permintaan dikirim ke Kel 1) | Mencantumkan NusaJalur sebagai pemakai & penyedia | Mencantumkan NusaJalur |
 
 Sebaliknya, NusaJalur menyediakan untuk kelompok lain:
 
